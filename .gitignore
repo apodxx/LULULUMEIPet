@@ -1,0 +1,35 @@
+# Local builds, exports, and archived versions
+/test/
+/v[0-9]*/
+/pack/
+*.zip
+*.ybpack
+*.exe
+!/Lulu.exe
+*.pdb
+*.log
+*.user
+.vs/
+bin/
+obj/
+Thumbs.db
+Desktop.ini
+
+# Early vector prototype
+/src/design.mjs
+/src/icon.cjs
+/src/Lulu.ico
+
+# Keep only the published media at the repository root
+/*.gif
+/*.mp4
+/*.png
+!/gestures-v5.2.gif
+!/Lulu-v5.2.gif
+!/Lulu-v5.2.mp4
+!/preview-v5.2.png
+!/sleep-v5.3.*
+!/relay-v5.5.*
+!/lulu-arrival-v5.5.*
+/*-prompt.txt
+/*-prompts.txt
