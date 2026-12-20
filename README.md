@@ -2,9 +2,13 @@
 
 噜噜和噜妹会跟你一起敲键盘，换班前要先抱抱。右键打开「陪我玩」，还可以玩打地鼠、接住小饼干、捉迷藏和合成大噜噜。
 
-双击 [Lulu.exe](Lulu.exe) 即可启动，无需安装。首次运行时，噜噜会出现在主屏幕右下角。如果旧版正在运行，请从托盘右键选择“退出桌宠”，再打开新版。
+[下载最新版 Lulu.exe](https://github.com/apodxx/LULULUMEIPet/releases/latest/download/Lulu.exe) · [查看发布说明](https://github.com/apodxx/LULULUMEIPet/releases/latest)
 
-## 32 秒看桌宠
+在 Windows 10 / 11 上双击下载好的 Lulu.exe 即可启动，无需安装。首次运行时，噜噜会出现在主屏幕右下角。如果旧版正在运行，请从托盘右键选择“退出桌宠”，再打开新版。
+
+## 36 秒看桌宠
+
+前 4 秒用模拟的 Windows 桌面展示噜噜的默认大小和位置，再放大看它跟着打字、招手。
 
 <a href="docs/videos/douyin-v5.10.mp4"><img src="docs/videos/douyin-v5.10-cover.jpg" height="320" alt="抖音版视频，9:16"></a>
 <a href="docs/videos/xiaohongshu-v5.10.mp4"><img src="docs/videos/xiaohongshu-v5.10-cover.jpg" height="320" alt="小红书版视频，3:4"></a>
