@@ -17,7 +17,7 @@ using Forms=System.Windows.Forms;
 
 
 [assembly: AssemblyTitle("噜噜和噜妹")]
-[assembly: AssemblyVersion("5.5.0.0")]
+[assembly: AssemblyVersion("5.10.0.0")]
 
 static class Art {
     static Dictionary<string,SolidColorBrush> colors=new Dictionary<string,SolidColorBrush>();
@@ -60,14 +60,14 @@ static class Art {
 }
 
 class Pet {
-    public DrawingGroup body,love,cup,desk,mouse;
+    public DrawingGroup body,love,desk,mouse;
     public Portrait portrait;
     public string accent,mid,dark;
     public static readonly Rect Board=KeyLayout.Board;
     public const string ink="#94603c";
     public Pet(bool girl){
         portrait=new Portrait(girl);
-        body=portrait.body;cup=portrait.cup;
+        body=portrait.body;
         love=Art.Group(dc=>{
             var heart=Geometry.Parse("M0 29 C-7 23 -38 2 -31 -18 C-27 -32 -7 -32 0 -18 C7 -32 27 -32 31 -18 C38 2 7 23 0 29 Z");
             dc.DrawGeometry(Art.Rad("#ffe5db","#ff8498","#dd4662",.37,.26,.69,.68),null,heart);
@@ -134,6 +134,9 @@ class DeskWindow:Window {
     bool paused,pass,clicked,testing;
     int testStage;
     Point startLocation;
+    double downAt;
+    bool twice,petting,dragged,restorePass;
+    GameWindow gameWindow;
     IntPtr hwnd;
     public DeskWindow(bool test){
         testing=test;
@@ -152,6 +155,7 @@ class DeskWindow:Window {
             trayIcon=System.Drawing.Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location);
             tray=new Forms.NotifyIcon{Text=Title,Icon=trayIcon,Visible=true};
             tray.MouseClick+=delegate(object sender,Forms.MouseEventArgs e){
+                if(gameWindow!=null){gameWindow.Activate();return;}
                 if(e.Button==Forms.MouseButtons.Left){if(!IsVisible)Show();SetPass(false);Home();SavePrefs();}
                 else if(e.Button==Forms.MouseButtons.Right)MenuOpen();
             };
@@ -201,9 +205,10 @@ class DeskWindow:Window {
         if(IsLoaded){Left+=dx-Width;Top+=dy-Height;if(!testing&&!OnScreen())Home();SavePrefs();InvalidateVisual();}
     }
     void SetPass(bool value){
-        pass=value;int style=GetWindowLong(hwnd,-20);SetWindowLong(hwnd,-20,value?style|32:style&~32);
+        restorePass=false;pass=value;int style=GetWindowLong(hwnd,-20);SetWindowLong(hwnd,-20,value?style|32:style&~32);
     }
     void Play(string id){
+        if(restorePass&&id!="bubbles"){restorePass=false;SetPass(true);}
         begin=activity=watch.Elapsed.TotalSeconds;nextIdle=begin+random.Next(26,45);
         scene.StartAction(id,begin);lastTap=-1;lastMouse=-3;
     }
@@ -214,7 +219,24 @@ class DeskWindow:Window {
         scene.followMouse=scene.mouseX=scene.mouseY=0;
         timer.Interval=TimeSpan.FromMilliseconds(16);
     }
+    void OpenGame(MiniGame game){
+        if(change>=0||gameWindow!=null||dragMode!=0)return;
+        bool restoreVisible=IsVisible;
+        var area=Forms.Screen.FromHandle(hwnd).WorkingArea;
+        var matrix=PresentationSource.FromVisual(this).CompositionTarget.TransformFromDevice;
+        var work=new Rect(matrix.Transform(new Point(area.Left,area.Top)),matrix.Transform(new Point(area.Right,area.Bottom)));
+        Play("");
+        gameWindow=new GameWindow(game,work,testing);
+        gameWindow.Closed+=delegate{
+            gameWindow=null;Play("");
+            if(restoreVisible)Show();
+            SyncKeys();timer.Start();
+        };
+        timer.Stop();Hide();SyncKeys();
+        gameWindow.Show();
+    }
     void MenuOpen(){
+        if(gameWindow!=null){gameWindow.Activate();return;}
         var m=new ContextMenu{FontSize=14,Padding=new Thickness(4),Placement=System.Windows.Controls.Primitives.PlacementMode.MousePoint};
         Action<string,Action> add=(label,fn)=>{
             var item=new MenuItem{Header=label,Padding=new Thickness(10,5,14,5)};
@@ -222,6 +244,31 @@ class DeskWindow:Window {
         };
         if(change<0){
             add(scene.who==0?"叫噜妹来换班":"叫噜噜来换班",Exchange);
+            var games=new MenuItem{Header="陪我玩",Padding=new Thickness(10,5,14,5)};
+            for(int i=0;i<Playtime.Actions.Length;i++){
+                string id=Playtime.Actions[i];
+                var option=new MenuItem{Header=Playtime.Labels[i],Padding=new Thickness(10,5,14,5)};
+                option.Click+=delegate{
+                    if(change>=0)return;
+                    if(!IsVisible)Show();
+                    if(pass&&id=="bubbles"){SetPass(false);restorePass=true;}
+                    scene.ClearKeys();Play(id);
+                };
+                games.Items.Add(option);
+            }
+            var whack=new MenuItem{Header="打地鼠",Padding=new Thickness(10,5,14,5)};
+            whack.Click+=delegate{OpenGame(new MoleGame(random));};
+            games.Items.Add(whack);
+            var basket=new MenuItem{Header="接住小饼干",Padding=new Thickness(10,5,14,5)};
+            basket.Click+=delegate{OpenGame(new CatchGame(random));};
+            games.Items.Add(basket);
+            var hide=new MenuItem{Header="捉迷藏",Padding=new Thickness(10,5,14,5)};
+            hide.Click+=delegate{OpenGame(new HideGame(random));};
+            games.Items.Add(hide);
+            var merge=new MenuItem{Header="合成大噜噜",Padding=new Thickness(10,5,14,5)};
+            merge.Click+=delegate{OpenGame(new MergeGame(random));};
+            games.Items.Add(merge);
+            m.Items.Add(games);
             add("送你一颗心",()=>Play("love"));add("招招手",()=>Play("wave"));
             add(scene.who==0?"喝橘子汽水":"喝草莓奶茶",()=>Play("sip"));
             add(scene.action=="sleep"?"起床啦":"打个盹",()=>Play(scene.action=="sleep"?"":"sleep"));
@@ -243,9 +290,17 @@ class DeskWindow:Window {
         m.Items.Add(new Separator());add("退出桌宠",()=>Close());
         m.IsOpen=true;
     }
+    static Point ScenePoint(Point p,double size){
+        return new Point(p.X/size,p.Y/size-12);
+    }
     void Down(object sender,MouseButtonEventArgs e){
         if(change>=0)return;
-        Point p=e.GetPosition(this);double y=p.Y/scale-12;
+        Point p=ScenePoint(e.GetPosition(this),scale);double y=p.Y;
+        if(scene.action=="bubbles"&&scene.play.Pop(p,scene.age)){
+            activity=watch.Elapsed.TotalSeconds;e.Handled=true;InvalidateVisual();return;
+        }
+        downAt=watch.Elapsed.TotalSeconds;
+        twice=e.ClickCount==2;petting=false;dragged=false;
         dragMode=y<184?1:y<277?2:3;
         start=Forms.Cursor.Position;startLocation=new Point(Left,Top);
         Play("");CaptureMouse();e.Handled=true;
@@ -257,7 +312,8 @@ class DeskWindow:Window {
     void MovePet(object sender,MouseEventArgs e){
         if(dragMode==0)return;
         Vector d=Delta();
-        if(dragMode==3){Left=startLocation.X+d.X;Top=startLocation.Y+d.Y;}
+        if(d.Length>=4)dragged=true;
+        if(dragMode==3){if(dragged){Left=startLocation.X+d.X;Top=startLocation.Y+d.Y;}}
         else{
             rx=Math.Max(-1,Math.Min(1,d.X/(scale*68)));
             ry=Math.Max(-1,Math.Min(1,d.Y/(scale*48)));
@@ -266,12 +322,15 @@ class DeskWindow:Window {
     }
     void Up(object sender,MouseButtonEventArgs e){
         if(dragMode==0)return;
-        Point pos=e.GetPosition(this);
-        Point local=new Point(pos.X/scale,pos.Y/scale-12);
-        if(Delta().Length<4&&Pet.Board.Contains(local)){
+        Point local=ScenePoint(e.GetPosition(this),scale);
+        bool tap=!dragged&&Delta().Length<4;
+        if(petting){
+            double now=watch.Elapsed.TotalSeconds;
+            begin=now-Math.Min(now-begin,1.77);
+        }else if(tap&&Pet.Board.Contains(local)){
             scene.key=KeyLayout.Nearest(local);
             lastTap=watch.Elapsed.TotalSeconds;scene.Strike(scene.key,lastTap);
-        }else if(Delta().Length<4)Play(dragMode==3?"wave":"love");
+        }else if(tap)Play(Playtime.Tap(local,twice));
         else if(dragMode==3){if(!OnScreen())Home();SavePrefs();}
         ReleaseMouseCapture();
     }
@@ -307,6 +366,20 @@ class DeskWindow:Window {
             double dt=t-launch;
             if(testStage==0&&dt>.56){
                 KeyLayout.Check();
+                if(Playtime.Tap(new Point(202,335),false)!="fiveL"||
+                   Playtime.Tap(new Point(398,335),false)!="fiveR"||
+                   Playtime.Tap(new Point(300,212),true)!="shy"||
+                   Playtime.Tap(new Point(300,212),false)!="love"||
+                   Playtime.Tap(new Point(300,310),false)!="wave")throw new Exception("Tap map");
+                foreach(double size in new[]{.36,.5,.66,.85,1.0}){
+                    var game=new Playtime();game.Reset();
+                    using(var dc=new DrawingVisual().RenderOpen())game.Bubbles(dc,0,.87);
+                    Point bubble=ScenePoint(new Point(73*size,271*size),size);
+                    if(game.Pop(new Point(300,100),.87)||!game.Pop(bubble,.87)||game.Pop(bubble,.87))
+                        throw new Exception("Bubble scaling");
+                    if(Playtime.Tap(ScenePoint(new Point(202*size,347*size),size),false)!="fiveL")
+                        throw new Exception("Paw scaling");
+                }
                 RefreshKeys(t,id=>id==162||id=='C');
                 if(scene.key!='C'||scene.lights.Caption!="Ctrl + C")throw new Exception("Chord");
                 RefreshKeys(t+.02,id=>id==162||id=='C');
@@ -329,6 +402,17 @@ class DeskWindow:Window {
                 using(var f=File.Create("test/window.png"))enc.Save(f);
                 SetPass(true);
                 if((GetWindowLong(hwnd,-20)&32)==0)throw new Exception("Click through failed");
+                MoleGame.Check();
+                CatchGame.Check();
+                HideGame.Check();
+                MergeGame.Check();
+                int before=scene.who;
+                foreach(var mini in new MiniGame[]{new MoleGame(random),new CatchGame(random),new HideGame(random),new MergeGame(random)}){
+                    OpenGame(mini);
+                    if(gameWindow==null||IsVisible||keyTimer.IsEnabled)throw new Exception("Game launch");
+                    gameWindow.CheckWindow();
+                    if(gameWindow!=null||!IsVisible||!pass||scene.who!=before)throw new Exception("Game restore");
+                }
                 SetPass(false);SetSize(.66);Left-=15;Top-=10;Exchange();testStage++;
             }
             if(testStage==1&&scene.who==1&&change<0){
@@ -363,8 +447,17 @@ class DeskWindow:Window {
             scene.who=1-scene.who;change=-1;Play("");SavePrefs();
         }
         scene.exchange=change>=0?t-change:-1;
-        scene.age=t-begin;
-        if(scene.action!=""&&scene.action!="sleep"&&scene.age> (scene.action=="wave"?2:scene.action=="love"?1.55:scene.action=="sip"?3.2:2.5))scene.action="";
+        if(dragMode==1&&!petting&&t-downAt>=.45&&change<0){
+            Play("pet");petting=true;
+        }
+        scene.age=Math.Max(0,t-begin);
+        if(petting&&dragMode==1&&scene.action=="pet"&&scene.age>1.77){
+            begin=t-1.77;scene.age=1.77;
+        }
+        if(scene.action!=""&&scene.age>Playtime.Duration(scene.action)){
+            scene.action="";
+            if(restorePass){restorePass=false;SetPass(true);}
+        }
         if(!busy&&scene.action==""&&t-activity>120){Play("sleep");}
         else if(!busy&&scene.action==""&&t>nextIdle){
             string[] idle={"tilt","tilt","sip","wave"};double lastActivity=activity;Play(idle[random.Next(4)]);activity=lastActivity;
@@ -423,9 +516,9 @@ class Program {
             }
         }
     }
-    static void Export(bool movie,bool gestures=false,bool nap=false){
+    static void Export(bool movie,bool gestures=false,bool nap=false,bool playtime=false){
         var duo=new[]{new Scene(),new Scene()};
-        int frames=nap?120:gestures?150:movie?240:1;
+        int frames=playtime?855:nap?120:gestures?150:movie?240:1;
         for(int frame=0;frame<frames;frame++){
             int w=movie?960:1320,h=movie?424:566;
             var visual=new DrawingVisual();
@@ -436,6 +529,23 @@ class Program {
                     dc.PushTransform(new ScaleTransform(w/1200.0,w/1200.0));
                     var scene=duo[i];scene.who=i;double t=frame/30.0;
                     scene.time=t+1+i*.4;scene.lookX=i==0?.65:-.65;
+                    if(playtime){
+                        int[] at={0,72,144,189,297,438,702,753};
+                        string[] acts={"pet","shy",i==0?"fiveL":"fiveR", "cookie","dance","bubbles","love","sip"};
+                        int n=0;while(n+1<at.Length&&frame>=at[n+1])n++;
+                        if(frame==at[n])scene.StartAction(acts[n],scene.time);
+                        scene.age=(frame-at[n])/30.0;
+                        if(n==5){
+                            for(int k=0;k<8;k++){
+                                if(frame!=474+21*k+i*7)continue;
+                                double u=(scene.age-1.0/30-.12-.69*k)/3.08;
+                                Point target=new Point(300+(k%2==0?-1:1)*(210+17*Math.Sin(u*6+k)),325-273*u);
+                                if(!scene.play.Pop(target,scene.age)||scene.play.Pop(target,scene.age)||scene.play.Score!=k+1)
+                                    throw new Exception("Bubble hit test");
+                            }
+                        }
+                        scene.Paint(dc);dc.Pop();dc.Pop();continue;
+                    }
                     if(nap){
                         int start=9+i*5;
                         if(frame==start)scene.StartAction("sleep",scene.time);
@@ -477,14 +587,19 @@ class Program {
             }
             var bmp=new RenderTargetBitmap(w,h,96,96,PixelFormats.Pbgra32);bmp.Render(visual);
             var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bmp));
-            string dir=nap?"test/nap/":gestures?"test/gestures/":"test/frames/";
+            string dir=playtime?"test/play/":nap?"test/nap/":gestures?"test/gestures/":"test/frames/";
             using(var f=File.Create(movie?dir+frame.ToString("000")+".png":"preview.png"))encoder.Save(f);
         }
     }
     [STAThread]static void Main(string[] args){
         System.Threading.Thread.CurrentThread.CurrentCulture=CultureInfo.InvariantCulture;
-        bool test=args.Length==1&&(args[0]=="--relay"||args[0]=="--icon"||args[0]=="--test"||args[0]=="--preview"||args[0]=="--movie"||args[0]=="--gestures"||args[0]=="--nap");
+        bool test=args.Length==1&&(args[0]=="--play"||args[0]=="--relay"||args[0]=="--icon"||args[0]=="--test"||args[0]=="--preview"||args[0]=="--movie"||args[0]=="--gestures"||args[0]=="--nap");
         try{
+            if(args.Length==1&&args[0]=="--mole"){test=true;MoleGame.Check();new MoleGame(new Random(28)).Export("test/mole");return;}
+            if(args.Length==1&&args[0]=="--catch"){test=true;CatchGame.Check();new CatchGame(new Random(59)).Export("test/catch");return;}
+            if(args.Length==1&&args[0]=="--hide"){test=true;HideGame.Check();new HideGame(new Random(24)).Export("test/hide");return;}
+            if(args.Length==1&&args[0]=="--merge"){test=true;MergeGame.Check();new MergeGame(new Random(1)).Export("test/merge",120);return;}
+            if(test&&args[0]=="--play"){Directory.CreateDirectory("test/play");Export(true,false,false,true);return;}
             if(test&&args[0]=="--relay"){ExportRelay();return;}
             if(test&&args[0]=="--icon"){Icon();return;}
             if(test&&args[0]=="--preview"){Export(false);return;}

@@ -21,14 +21,12 @@ class Portrait {
     public static BitmapSource Badge(){return Sprite(heads,155,51,758,758);}
     readonly DrawingGroup face,shades;
     readonly Point bridge;
-    public readonly DrawingGroup body,cup,sleeve;
+    public readonly DrawingGroup body,sleeve;
     readonly Point[] eyes=new Point[2];
-    public readonly double lipY;
     public Portrait(bool girl){
         int x=girl?939:140;
         double mag=girl?.397:.414;
         double ox=300-(girl?1348:529)*mag,oy=300-791*mag;
-        lipY=oy+(girl?675:665)*mag;
         face=Art.Group(dc=>{
             var bmp=Sprite(heads,x,0,799,837);
             dc.DrawImage(bmp,new Rect(ox+x*mag,oy,799*mag,837*mag));
@@ -60,9 +58,6 @@ class Portrait {
                 Point p=new Point(404+32*Math.Cos(a),328-23*Math.Sin(a));
                 dc.DrawEllipse(Art.Rad("#ffdfd6","#f9bfb7","#ed9b95",.43,.23,.78,.85),null,p,5.6,5.1);
             }
-        });
-        cup=Art.Group(dc=>{
-            dc.DrawImage(Sprite(parts,girl?745:155,787,350,390),new Rect(-40,-44.5,80,89));
         });
     }
     // Local origin is the nose bridge. Both lenses reflect the same window,
@@ -116,7 +111,7 @@ class Portrait {
         g.GradientStops.Add(new GradientStop(Colors.Transparent,1));
         g.Freeze();return g;
     }
-    public void Draw(DrawingContext dc,bool girl,double blink,double joy,double sleep,double lookX,double lookY,double sip,double wobble){
+    public void Draw(DrawingContext dc,bool girl,double blink,double joy,double sleep,double lookX,double lookY,double wobble){
         dc.DrawDrawing(face);
         double wear=Scene.Smooth((sleep-.19)/.69);
         if(wear>=1){
