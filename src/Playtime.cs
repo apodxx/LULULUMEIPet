@@ -10,7 +10,11 @@ sealed class Playtime {
     public static readonly string[] Labels={"摸摸头","害羞捧脸","左边击掌","右边击掌","喂小饼干","戴耳机跳舞","戳泡泡"};
     public static double Duration(string id){
         switch(id){
-            case "sleep":return double.PositiveInfinity;
+            case "listen":case "sleep":return double.PositiveInfinity;
+            case "stretch":return 3.35;
+            case "whistle":return 4.1;
+            case "makeup":return 6.8;
+            case "mischief":return 4.75;
             case "wave":return 2;
             case "love":return 1.55;
             case "sip":return 3.2;
@@ -209,6 +213,14 @@ sealed class Playtime {
                 y=5-8*lift+1.5*Math.Sin(16*t);
                 angle=(id==0?1:-1)*(1.8*lift-1);
                 break;
+            case "listen":
+                // Keep a single headphone pose for a gentle, continuous sway.
+                double swing=Math.Sin(t*Math.PI*1.32);
+                pose=Pose.Music;
+                angle=(id==0?-10:6)+5*swing;
+                x=(id==0?20:-10)+6*swing;
+                y=2+2.7*Math.Cos(t*Math.PI*2.64);
+                break;
             case "dance":
                 double rhythm=Math.Sin((t-.14)*Math.PI*2);
                 pose=rhythm>0?Pose.Music:Pose.Beat;
@@ -249,6 +261,7 @@ sealed class Playtime {
             Bubbles(dc,id,t);
             if(cheer>0)Accents(dc,pet,t,cheer,false,true);
         }else if(action=="cookie")Crumbs(dc,t,id==1);
+        else if(action=="listen")Accents(dc,pet,t*.6,env*.8,true,false);
         else if(action=="dance"||action=="shy"||action=="pet")
             Accents(dc,pet,action=="pet"?scene.time:t,env,action=="dance",false);
         else if(pop>0){

@@ -6,7 +6,7 @@ using System.Windows.Media.Imaging;
 // A small orthographic depth buffer for the plush arms. All positions are in the
 // 600x500 pet scene, +Z towards the viewer. Model the right side, mirror the left.
 sealed class PlushArm {
-    const int S=2, OriginX=252, OriginY=170, W=332*S,H=312*S;
+    const int S=2, OriginX=252, OriginY=132, W=332*S,H=350*S;
     readonly float[] depth=new float[W*H], soft=new float[W*H];
     readonly int[] colors=new int[W*H];
     readonly WriteableBitmap sprite=new WriteableBitmap(W,H,96,96,PixelFormats.Pbgra32,null);
@@ -14,7 +14,8 @@ sealed class PlushArm {
     int x0,y0,x1,y1;
     Int32Rect oldRegion;
     Point center,elbow,wrist;
-    double direction, contact, open;
+    double direction, contact, open,pointing,lift,grasp;
+    public Point Grip { get {return left?new Point(600-center.X,center.Y):center;} }
     bool ready,lastGirl;
     public PlushArm(bool mirrored){left=mirrored;}
     static double Mix(double a,double b,double u){return a+(b-a)*u;}
@@ -52,12 +53,13 @@ sealed class PlushArm {
     // near the lower edge of the palm, leaving a continuous rounded back.
     void Sculpt(bool girl,double greet,double press,double reach){
         Point shoulder=girl?new Point(399,305):new Point(392,289);
+        shoulder+=new Vector((girl?1:-5)*lift,(girl?-11:-12)*lift+9*grasp);
         // The shoulder comes forward when reaching beyond the home row.
         double extension=Ease((center.Y-339)/84);
         shoulder+=new Vector((center.X-398)*.16*extension,extension*21);
-        double upper=girl?22:27;
-        double radius=(girl?33:30)+.9*press;
-        double cuff=radius-3;
+        double upper=girl?22:27-3*lift;
+        double radius=(girl?33:30)+.9*press-6*grasp-(girl?4:1)*lift;
+        double cuff=radius-3-3*lift;
         Point control=elbow+(elbow-Mix(shoulder,wrist,.5))*.48;
         Point prev=shoulder;
         double prevRadius=upper;
@@ -74,14 +76,25 @@ sealed class PlushArm {
         Vector sideways=new Vector(-f.Y,f.X);
         double size=radius/30;
         double spread=Ease((greet-.35)/.57);
+        // Curl the short digits into the palm. A grip also brings the thumb
+        // around the side of the object, leaving space for the barrel.
+        double curl=Math.Max(grasp,lift);
+        if(grasp>0){
+            Sweep(center+sideways*11+f*6,center+sideways*16+f*13,
+                21,16+10*grasp,12,10,8);
+        }
+        if(pointing>0){
+            Sweep(center+f*12,center+f*(18+24*pointing),22,19,15,11,9);
+        }
         double roll=Math.Sin(direction+Math.PI*.5)*spread;
         for(int i=-1;i<=1;i++){
-            double side=i*17.7*size*(1+.12*spread-.14*roll*roll);
+            double side=i*17.7*size*(1+.12*spread-.14*roll*roll-.15*curl);
             double length=(i==0?20.5:17.2)*size+spread*(i==0?7:5)-i*(1.6*spread+2.1*roll)-press*2;
             if(i==1)length+=press*reach*4;
+            length*=1-.53*pointing-.14*curl;
             Point root=center+sideways*(side*.8)+f*6;
             Point end=center+sideways*side+f*length;
-            Sweep(root,end,25,23+(i==0?1:0)+3*i*roll,13.8*size,(11.8-1.5*spread)*size,7.2-2.5*spread,1.05);
+            Sweep(root,end,25,23+(i==0?1:0)+3*i*roll+7*curl,13.8*size,(11.8-1.5*spread)*size,7.2-2.5*spread-3*curl,1.05);
         }
         // As the paw turns towards the viewer, the little thumb comes into view.
         if(spread>0){
@@ -144,7 +157,7 @@ sealed class PlushArm {
                     double gap=across-(8.3+.055*tip+.5*open);
                     groove=Ease((tip-8)/14)*Limit(1-gap*gap*.36,0,1)*Ease((31-tip)/5);
                 }
-                double falloff=ao*51+shade*40+groove*38;
+                double falloff=ao*51+shade*40+groove*38*(1-pointing)*(1-.72*Math.Max(grasp,lift));
                 int hash=unchecked((i-ox)*374761393+(j-oy)*668265263);
                 hash=unchecked((hash^(hash>>13))*1274126177);
                 double noise=((hash&255)-127)*.059;
@@ -162,7 +175,7 @@ sealed class PlushArm {
         sprite.WritePixels(new Int32Rect(leftX,top,w,h),colors,W*4,top*W+leftX);
         oldRegion=region;ready=true;
     }
-    public void Draw(DrawingContext dc,bool girl,double x,double y,double press,double reach,Point mouse,double greet,double sway,double wristWave,double breath,double nap){
+    public void Draw(DrawingContext dc,bool girl,double x,double y,double press,double reach,Point mouse,double greet,double sway,double wristWave,double breath,double nap,IdlePose.Paw target){
         // All coordinate calculations precede camera mirroring. Pin the elbow
         // near the rib cage while a relaxed paw tracks the key under its tips.
         double side=Limit(x/90,-1,1);
@@ -196,12 +209,41 @@ sealed class PlushArm {
             palm=Mix(palm,raisedPalm,greet)+new Vector(19*arc,18*arc);
             theta=Mix(theta,heading,Ease((greet-.13)/.76));
         }
+        double raised=target.stretch?target.weight:0;
+        double hold=target.grip?Ease(target.weight/.58):0;
+        if(target.weight>0){
+            double u=target.weight;
+            Point goal=target.center;
+            if(left)goal.X=600-goal.X;
+            double arc=Math.Sin(Math.PI*u);
+            if(target.stretch){
+                // Open the elbows first, then bring the fists up beside the cheeks.
+                palm=Mix(palm,goal,u)+new Vector(21*arc,arc);
+                joint=Mix(joint,new Point(425,girl?278:250),u)+new Vector(14*arc,2*arc);
+                carpus=Mix(carpus,Mix(joint,palm,.60),u)+new Vector(13*arc,0);
+                theta=Mix(theta,target.angle,Ease((u-.04)/.86));
+            }else if(target.grip){
+                // Tuck the elbow down while the forearm pivots towards the mouth.
+                palm=Mix(palm,goal,u)+new Vector(left?4*arc:-13*arc,-7*arc);
+                joint=Mix(joint,new Point(left?407:397,327),u);
+                carpus=Mix(carpus,Mix(joint,palm,.59),u);
+                theta=Mix(theta,target.angle+(left?0:2*Math.PI),Ease((u-.08)/.78));
+            }else{
+                Vector bend=new Vector(14*arc,0);
+                palm=Mix(palm,goal,u)+bend;
+                joint=Mix(joint,new Point(410+(goal.X-398)*.27,306+(goal.Y-296)*.28),u);
+                joint.Y+=12*target.point;
+                carpus=Mix(carpus,Mix(joint,goal,.67),u)+bend*.65;
+                theta=Mix(theta,target.angle+2*Math.PI,u);
+            }
+        }
         // Cache the neutral hand at rest, including when only eyes are moving.
         bool redraw=!ready||girl!=lastGirl||(palm-center).Length>.37||(joint-elbow).Length>.48||
             (carpus-wrist).Length>.4||Math.Abs(theta-direction)>.013||
-            Math.Abs(press-contact)>.035||Math.Abs(greet-open)>.02;
+            Math.Abs(press-contact)>.035||Math.Abs(greet-open)>.02||Math.Abs(pointing-target.point)>.01||
+            Math.Abs(lift-raised)>.01||Math.Abs(grasp-hold)>.01;
         if(redraw){
-            lastGirl=girl;
+            lastGirl=girl;pointing=target.point;lift=raised;grasp=hold;
             center=palm;elbow=joint;wrist=carpus;direction=theta;contact=press;open=greet;
             if(ready)for(int row=y0;row<=y1;row++){
                 Array.Clear(depth,row*W+x0,x1+1-x0);Array.Clear(soft,row*W+x0,x1+1-x0);Array.Clear(colors,row*W+x0,x1+1-x0);
@@ -223,11 +265,19 @@ sealed class PlushArm {
         if(left)dc.Pop();
     }
     // Bring only the raised paw forward over the cheek and cuff.
-    public void DrawGreeting(DrawingContext dc,double lean,double wave){
+    public void DrawGreeting(DrawingContext dc,double lean,double wave,double radius=47){
         dc.PushTransform(new TranslateTransform(lean,0));
-        dc.PushOpacity(Ease((wave-.08)/.44));
+        dc.PushOpacity(grasp>0?1:Ease((wave-.08)/.44));
         if(left)dc.PushTransform(new MatrixTransform(-1,0,0,1,600,0));
-        dc.PushClip(new EllipseGeometry(center,47,47));
+        Geometry clip=new EllipseGeometry(center,radius,radius);
+        if(grasp>0){
+            // A bent forearm comes in front of the sleeve until it meets the
+            // elbow. Clip along its axis instead of slicing the wrist in half.
+            Point end=Mix(center,elbow,grasp);
+            var forearm=new LineGeometry(center,end).GetWidenedPathGeometry(Art.P("#ffffff",43));
+            clip=new CombinedGeometry(GeometryCombineMode.Union,clip,forearm);
+        }
+        dc.PushClip(clip);
         dc.DrawImage(sprite,new Rect(OriginX,OriginY,W/S,H/S));
         dc.Pop();
         if(left)dc.Pop();

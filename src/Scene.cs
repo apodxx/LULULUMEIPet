@@ -14,7 +14,11 @@ class Scene {
     public readonly Playtime play=new Playtime();
     public string action="";
     double wakeStart=-1,restAtWake;
+    IdlePose release;
+    double releasedAt;
     public void StartAction(string next,double now){
+        release=next==""?IdlePose.At(action,age,who==1):null;
+        releasedAt=now;
         if(action=="sleep"&&next!="sleep"){
             wakeStart=now;
             restAtWake=Smooth(age/.6);
@@ -104,8 +108,36 @@ class Scene {
         double dx=8*rubX-10*wave+2.4*nodWave+lean;
         double dy=breath*2.3+rubY*6+hit*2+forward*10+rest*32+bounce*55-3*wave+2*nodWave;
         double tilt=3*reachMouse-3.6*wave+2*nodWave+rubX*12+nod*8+rest*6;
+        var idle=IdlePose.At(action,age,girl);
+        if(release!=null){
+            if(exchange>=0||time-releasedAt>=.20||action!="")release=null;
+            else idle=release.Relax(1-Smooth((time-releasedAt)/.20));
+        }
+        double gazeX=lookX,gazeY=lookY;
+        if(idle!=null){
+            dx+=idle.dx;dy+=idle.dy;tilt+=idle.tilt;
+            gazeX+=(idle.lookX-gazeX)*idle.amount;gazeY+=(idle.lookY-gazeY)*idle.amount;
+            idle.AimLipstick(dx,dy,tilt+2*squeeze+.75*gazeX);
+        }
 
-        dc.PushClip(new RectangleGeometry(new Rect(0,0,600,360)));dc.PushTransform(new TranslateTransform(lean,bounce*40+forward*10));dc.DrawDrawing(pet.body);dc.Pop();dc.Pop();
+        bool stretching=idle!=null&&idle.paws[0].stretch;
+        dc.PushClip(new RectangleGeometry(new Rect(0,0,600,360)));
+        dc.PushTransform(new TranslateTransform(lean,bounce*40+forward*10));
+        if(girl&&stretching){
+            // Mask the sewn-in sleeves as the separate cuffs rotate up.
+            double a=Smooth(idle.paws[0].weight/.6),b=Smooth(idle.paws[1].weight/.6);
+            double l=148+49*a,r=452-49*b;
+            var outline=new StreamGeometry();
+            using(var path=outline.Open()){
+                path.BeginFigure(new Point(l,235),true,true);
+                path.PolyLineTo(new[]{new Point(r,235),new Point(r,324),new Point(r+21,360),
+                    new Point(l-21,360),new Point(l,324)},false,false);
+            }
+            dc.PushClip(outline);
+        }
+        dc.DrawDrawing(pet.body);
+        if(girl&&stretching)dc.Pop();
+        dc.Pop();dc.Pop();
         dc.DrawDrawing(pet.desk);
         lights.DrawCaps(dc,time);
         Point mouse=new Point(Pet.Board.Right+40+mouseX*4,362+mouseY*4);
@@ -116,31 +148,45 @@ class Scene {
         for(int i=0;i<2;i++){
             arms[i].Draw(dc,girl,tx[i]+(i==0?lean*.22:0),ty[i],press[i]+(click&&i==1?reachMouse:0),i==0?0:reachMouse,
                 new Point(mouse.X-lean,mouse.Y+(click?3:0)),
-                i==0?left:right,sway,wristWave,breath*.65,rest);
+                i==0?left:right,sway,wristWave,breath*.65,rest,idle==null?new IdlePose.Paw():idle.paws[i]);
         }
         if(girl){
             // The raised forearm passes in front of the right cuff.
             dc.PushTransform(new TranslateTransform(0,forward*10));
-            dc.PushOpacity(1-Smooth((right-.13)/.35));
-            dc.DrawDrawing(pet.portrait.sleeve);
-            dc.Pop();
-            dc.PushOpacity(1-Smooth((left-.13)/.35));
-            dc.PushTransform(new MatrixTransform(-1,0,0,1,600,0));dc.DrawDrawing(pet.portrait.sleeve);dc.Pop();
-            dc.Pop();
+            for(int i=0;i<2;i++){
+                if(i==0)dc.PushTransform(new MatrixTransform(-1,0,0,1,600,0));
+                double u=stretching?idle.paws[i].weight:0;
+                dc.PushOpacity(i==1?1-Smooth((right-.13)/.35):1);
+                double cuff=Smooth(u/.22);
+                dc.PushOpacity(1-cuff);
+                dc.DrawDrawing(pet.portrait.sleeve);
+                dc.Pop();
+                if(cuff>0){
+                    dc.PushOpacity(cuff);
+                    Art.Place(dc,pet.portrait.puffSleeve,401+4*u,298-6*u,-125*u,1-.14*u);
+                    dc.Pop();
+                }
+                dc.Pop();
+                if(i==0)dc.Pop();
+            }
             dc.Pop();
         }
         dc.Pop();
         dc.DrawEllipse(Art.Glow("#788e4b07"),null,new Point(300+dx,284+dy),103,28);
         dc.PushTransform(new TranslateTransform(dx,dy));
         dc.PushTransform(new RotateTransform(tilt,300,254));
-        dc.PushTransform(new RotateTransform(2*squeeze+.75*lookX,300,220));
+        dc.PushTransform(new RotateTransform(2*squeeze+.75*gazeX,300,220));
         double head=1-(girl?.038:.17)*rise;
         dc.PushTransform(new ScaleTransform(head,head,300,girl?58:78));
         double blink=Smooth(Math.Abs((time%(girl?3.77:4.35))-.18)/.113);
         if(exchange>=0)blink*=1-Arc((Math.Min(exchange,Relay.Duration-exchange)-.035)/.19,.46,.47);
-        pet.portrait.Draw(dc,girl,blink,Math.Max(squeeze,.28*wave),rest,lookX,lookY,3*hit+4*sway+2*breath+4*rubX);
+        double joy=Math.Max(squeeze,.28*wave);
+        if(idle!=null){joy=Math.Max(joy,idle.joy);blink=Math.Min(blink,idle.blink);}
+        pet.portrait.Draw(dc,girl,blink,joy,rest,gazeX,gazeY,3*hit+4*sway+2*breath+4*rubX,idle==null?0:idle.amount);
+        if(idle!=null)idle.Expression(dc,pet.portrait);
         dc.Pop();dc.Pop();dc.Pop();dc.Pop();
         if(right>0)arms[1].DrawGreeting(dc,lean,right);
+        if(idle!=null)idle.Foreground(dc,arms,lean);
         lights.DrawBadge(dc,time,girl);
         if(sleeping)for(int i=0;i<3;i++){
             double u=((age*.5+i/3.0)%1);

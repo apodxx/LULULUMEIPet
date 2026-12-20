@@ -17,7 +17,7 @@ using Forms=System.Windows.Forms;
 
 
 [assembly: AssemblyTitle("噜噜和噜妹")]
-[assembly: AssemblyVersion("5.10.0.0")]
+[assembly: AssemblyVersion("5.12.0.0")]
 
 static class Art {
     static Dictionary<string,SolidColorBrush> colors=new Dictionary<string,SolidColorBrush>();
@@ -128,7 +128,10 @@ class DeskWindow:Window {
     System.Drawing.Icon trayIcon;
     System.Drawing.Point previous=Forms.Cursor.Position,start;
     uint stamp;
-    double begin,activity,lastTap=-1,lastMouse=-3,nextIdle=26,launch,scale=.5,change=-1;
+    readonly IdleSchedule idle;
+    readonly MusicMonitor music=new MusicMonitor();
+    bool followMusic=true;
+    double begin,lastTap=-1,lastMouse=-3,launch,scale=.5,change=-1;
     double rx,ry,pinch;
     int dragMode;
     bool paused,pass,clicked,testing;
@@ -139,7 +142,7 @@ class DeskWindow:Window {
     GameWindow gameWindow;
     IntPtr hwnd;
     public DeskWindow(bool test){
-        testing=test;
+        testing=test;idle=new IdleSchedule(random);
         Title="噜噜和噜妹";WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;
         AllowsTransparency=true;Background=null;ShowInTaskbar=false;Topmost=true;ShowActivated=false;
         WindowStartupLocation=WindowStartupLocation.Manual;
@@ -150,7 +153,13 @@ class DeskWindow:Window {
             SetWindowLong(hwnd,-20,GetWindowLong(hwnd,-20)|0x08000080);
         };
         keyTimer.Interval=TimeSpan.FromMilliseconds(10);keyTimer.Tick+=UpdateKeys;
-        IsVisibleChanged+=delegate{SyncKeys();};
+        IsVisibleChanged+=delegate{
+            SyncKeys();
+            if(!IsVisible){
+                music.Poll(0,false);
+                if(scene.action=="listen")Play("");
+            }
+        };
         Loaded+=delegate{
             trayIcon=System.Drawing.Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location);
             tray=new Forms.NotifyIcon{Text=Title,Icon=trayIcon,Visible=true};
@@ -180,6 +189,7 @@ class DeskWindow:Window {
             if(a.Length>4)paused=a[4]=="1";
             if(a.Length>5)Opacity=a[5]=="1"?.72:1;
             if(a.Length>6)showKeys=a[6]!="0";
+            if(a.Length>7)followMusic=a[7]!="0";
             Left=x;Top=y;if(!OnScreen())Home();
         }catch{Home();}
     }
@@ -187,7 +197,7 @@ class DeskWindow:Window {
         if(testing)return;
         try{
             Directory.CreateDirectory(Path.GetDirectoryName(prefs));
-            File.WriteAllLines(prefs,new[]{Left.ToString(),Top.ToString(),scale.ToString(),scene.who.ToString(),paused?"1":"0",Opacity<1?"1":"0",showKeys?"1":"0"});
+            File.WriteAllLines(prefs,new[]{Left.ToString(),Top.ToString(),scale.ToString(),scene.who.ToString(),paused?"1":"0",Opacity<1?"1":"0",showKeys?"1":"0",followMusic?"1":"0"});
         }catch(IOException){}catch(UnauthorizedAccessException){}
     }
     bool OnScreen(){
@@ -207,9 +217,10 @@ class DeskWindow:Window {
     void SetPass(bool value){
         restorePass=false;pass=value;int style=GetWindowLong(hwnd,-20);SetWindowLong(hwnd,-20,value?style|32:style&~32);
     }
-    void Play(string id){
+    void Play(string id,bool automatic=false){
         if(restorePass&&id!="bubbles"){restorePass=false;SetPass(true);}
-        begin=activity=watch.Elapsed.TotalSeconds;nextIdle=begin+random.Next(26,45);
+        begin=watch.Elapsed.TotalSeconds;
+        if(!automatic)idle.Reset(begin);
         scene.StartAction(id,begin);lastTap=-1;lastMouse=-3;
     }
     void Exchange(){
@@ -245,9 +256,8 @@ class DeskWindow:Window {
         if(change<0){
             add(scene.who==0?"叫噜妹来换班":"叫噜噜来换班",Exchange);
             var games=new MenuItem{Header="陪我玩",Padding=new Thickness(10,5,14,5)};
-            for(int i=0;i<Playtime.Actions.Length;i++){
-                string id=Playtime.Actions[i];
-                var option=new MenuItem{Header=Playtime.Labels[i],Padding=new Thickness(10,5,14,5)};
+            Action<string,string> addMove=(label,id)=>{
+                var option=new MenuItem{Header=label,Padding=new Thickness(10,5,14,5)};
                 option.Click+=delegate{
                     if(change>=0)return;
                     if(!IsVisible)Show();
@@ -255,7 +265,14 @@ class DeskWindow:Window {
                     scene.ClearKeys();Play(id);
                 };
                 games.Items.Add(option);
-            }
+            };
+            for(int i=0;i<Playtime.Actions.Length;i++)addMove(Playtime.Labels[i],Playtime.Actions[i]);
+            games.Items.Add(new Separator());
+            addMove("伸个懒腰","stretch");
+            if(scene.who==0){
+                addMove("吹口哨","whistle");addMove("偷偷抠鼻子","mischief");
+            }else addMove("照镜子补妆","makeup");
+            games.Items.Add(new Separator());
             var whack=new MenuItem{Header="打地鼠",Padding=new Thickness(10,5,14,5)};
             whack.Click+=delegate{OpenGame(new MoleGame(random));};
             games.Items.Add(whack);
@@ -283,6 +300,11 @@ class DeskWindow:Window {
         m.Items.Add(size);
         add(paused?"恢复键鼠跟随":"暂停键鼠跟随",()=>{paused=!paused;Play("");SyncKeys();SavePrefs();});
         add(showKeys?"关闭按键显示":"开启按键显示",()=>{showKeys=!showKeys;SyncKeys();SavePrefs();});
+        add(followMusic?"关闭音乐跟随":"开启音乐跟随",()=>{
+            followMusic=!followMusic;
+            if(!followMusic&&scene.action=="listen")Play("");
+            SavePrefs();
+        });
         add(Opacity<1?"恢复不透明":"半透明显示",()=>{Opacity=Opacity<1?1:.72;SavePrefs();});
         add(pass?"关闭鼠标穿透":"鼠标穿透（点托盘恢复）",()=>SetPass(!pass));
         add("回到右下角",()=>{Show();SetPass(false);Home();SavePrefs();});
@@ -297,7 +319,7 @@ class DeskWindow:Window {
         if(change>=0)return;
         Point p=ScenePoint(e.GetPosition(this),scale);double y=p.Y;
         if(scene.action=="bubbles"&&scene.play.Pop(p,scene.age)){
-            activity=watch.Elapsed.TotalSeconds;e.Handled=true;InvalidateVisual();return;
+            idle.Reset(watch.Elapsed.TotalSeconds);e.Handled=true;InvalidateVisual();return;
         }
         downAt=watch.Elapsed.TotalSeconds;
         twice=e.ClickCount==2;petting=false;dragged=false;
@@ -350,7 +372,7 @@ class DeskWindow:Window {
             if(scene.lights.Change(id,down,now)){
                 if(scene.action!="")Play("");
                 scene.Strike(id,now,false);
-                activity=lastTap=now;lastMouse=-3;nextIdle=now+random.Next(26,45);
+                lastTap=now;lastMouse=-3;idle.Reset(now);
             }
         }
         if(updated){scene.time=now;timer.Interval=TimeSpan.FromMilliseconds(16);InvalidateVisual();}
@@ -365,7 +387,16 @@ class DeskWindow:Window {
         if(testing){
             double dt=t-launch;
             if(testStage==0&&dt>.56){
-                KeyLayout.Check();
+                KeyLayout.Check();IdleSchedule.Check();MusicMonitor.Check();
+                foreach(string move in new[]{"stretch","whistle","mischief","makeup"}){
+                    scene.who=move=="makeup"?1:0;
+                    Play(move,true);scene.age=1.2;
+                    RefreshKeys(t,id=>id=='A');
+                    if(scene.action!=""||idle.Automatic||scene.key!='A')throw new Exception("Interrupt idle action");
+                    RefreshKeys(t+.01,id=>false);
+                    using(var dc=new DrawingVisual().RenderOpen())scene.Paint(dc);
+                }
+                scene.who=0;scene.ClearKeys();Play("sip");
                 if(Playtime.Tap(new Point(202,335),false)!="fiveL"||
                    Playtime.Tap(new Point(398,335),false)!="fiveR"||
                    Playtime.Tap(new Point(300,212),true)!="shy"||
@@ -436,8 +467,8 @@ class DeskWindow:Window {
         bool input=!paused&&GetLastInputInfo(ref info)&&stamp!=0&&stamp!=info.tick;stamp=info.tick;
         bool busy=dragMode!=0||change>=0;
         if(!paused&&(moving||input||newClick)&&!busy){
-            activity=t;nextIdle=t+random.Next(26,45);
-            if(scene.action=="tilt"||(scene.action=="sleep"&&t-begin>.65))Play("");
+            if((idle.Automatic&&scene.action!="")||(scene.action=="sleep"&&t-begin>.65))Play("");
+            else idle.Reset(t);
             if(moving||newClick){
                 lastMouse=t;
                 scene.mouseX+=(Math.Tanh(dx/38)-scene.mouseX)*.26;scene.mouseY+=(Math.Tanh(dy/38)-scene.mouseY)*.26;
@@ -458,9 +489,16 @@ class DeskWindow:Window {
             scene.action="";
             if(restorePass){restorePass=false;SetPass(true);}
         }
-        if(!busy&&scene.action==""&&t-activity>120){Play("sleep");}
-        else if(!busy&&scene.action==""&&t>nextIdle){
-            string[] idle={"tilt","tilt","sip","wave"};double lastActivity=activity;Play(idle[random.Next(4)]);activity=lastActivity;
+        if(!busy){
+            bool playing=music.Poll(t,followMusic&&!testing);
+            bool free=t-launch>.55&&t-lastTap>1.3&&t-lastMouse>1.65&&!button&&
+                !(playing&&scene.lights.Held(scene.key));
+            string listen=MusicMonitor.Next(scene.action,idle.Automatic,playing,free);
+            if(listen!=null)Play(listen);
+            else{
+                string move=idle.Tick(t,scene.action,scene.who);
+                if(move!=null)Play(move,true);
+            }
         }
         if(dragMode==0){rx*=.73;ry*=.73;pinch*=.73;}
         scene.rubX=rx;scene.rubY=ry;scene.squeeze=pinch;
@@ -476,7 +514,7 @@ class DeskWindow:Window {
         scene.lookY=paused?0:Math.Tanh((local.Y-Height*.33)/240);
         bool animate=busy||scene.action!=""||t-lastTap<.42||t-lastMouse<1.85||t-launch<.5||Math.Abs(rx)+Math.Abs(ry)>.03||t%3.77<.32||t%4.35<.32;
         bool transitioning=scene.Waking||(scene.action=="sleep"&&scene.age<.65);
-        timer.Interval=TimeSpan.FromMilliseconds(change>=0?15:transitioning||(animate&&scene.action!="sleep")?18:52);
+        timer.Interval=TimeSpan.FromMilliseconds(change>=0?15:scene.action=="listen"?40:transitioning||(animate&&scene.action!="sleep")?18:52);
         InvalidateVisual();
     }
     protected override void OnRender(DrawingContext dc){
@@ -516,9 +554,9 @@ class Program {
             }
         }
     }
-    static void Export(bool movie,bool gestures=false,bool nap=false,bool playtime=false){
+    static void Export(bool movie,bool gestures=false,bool nap=false,bool playtime=false,bool idleDemo=false,bool musicDemo=false){
         var duo=new[]{new Scene(),new Scene()};
-        int frames=playtime?855:nap?120:gestures?150:movie?240:1;
+        int frames=idleDemo?390:playtime?855:nap?120:gestures?150:movie?240:1;
         for(int frame=0;frame<frames;frame++){
             int w=movie?960:1320,h=movie?424:566;
             var visual=new DrawingVisual();
@@ -529,6 +567,23 @@ class Program {
                     dc.PushTransform(new ScaleTransform(w/1200.0,w/1200.0));
                     var scene=duo[i];scene.who=i;double t=frame/30.0;
                     scene.time=t+1+i*.4;scene.lookX=i==0?.65:-.65;
+                    if(musicDemo){
+                        bool playing=frame>=21&&frame<207;
+                        if(frame==87){
+                            scene.StartAction("",scene.time);scene.Strike('M',scene.time);
+                        }
+                        string next=MusicMonitor.Next(scene.action,false,playing,frame<87||frame>=129);
+                        if(next!=null)scene.StartAction(next,scene.time);
+                        else scene.age+=1.0/30;
+                        scene.Paint(dc);dc.Pop();dc.Pop();continue;
+                    }
+                    if(idleDemo){
+                        int from=frame<108?0:i==1?108:frame<240?108:240;
+                        string move=from==0?"stretch":i==1?"makeup":from==108?"whistle":"mischief";
+                        scene.age=(frame-from)/30.0;
+                        scene.action=scene.age<Playtime.Duration(move)?move:"";
+                        scene.Paint(dc);dc.Pop();dc.Pop();continue;
+                    }
                     if(playtime){
                         int[] at={0,72,144,189,297,438,702,753};
                         string[] acts={"pet","shy",i==0?"fiveL":"fiveR", "cookie","dance","bubbles","love","sip"};
@@ -587,7 +642,7 @@ class Program {
             }
             var bmp=new RenderTargetBitmap(w,h,96,96,PixelFormats.Pbgra32);bmp.Render(visual);
             var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bmp));
-            string dir=playtime?"test/play/":nap?"test/nap/":gestures?"test/gestures/":"test/frames/";
+            string dir=musicDemo?"test/music/frames/":idleDemo?"test/idle/":playtime?"test/play/":nap?"test/nap/":gestures?"test/gestures/":"test/frames/";
             using(var f=File.Create(movie?dir+frame.ToString("000")+".png":"preview.png"))encoder.Save(f);
         }
     }
@@ -599,6 +654,8 @@ class Program {
             if(args.Length==1&&args[0]=="--catch"){test=true;CatchGame.Check();new CatchGame(new Random(59)).Export("test/catch");return;}
             if(args.Length==1&&args[0]=="--hide"){test=true;HideGame.Check();new HideGame(new Random(24)).Export("test/hide");return;}
             if(args.Length==1&&args[0]=="--merge"){test=true;MergeGame.Check();new MergeGame(new Random(1)).Export("test/merge",120);return;}
+            if(args.Length==1&&args[0]=="--music"){test=true;Directory.CreateDirectory("test/music/frames");Export(true,musicDemo:true);return;}
+            if(args.Length==1&&args[0]=="--idle"){test=true;Directory.CreateDirectory("test/idle");Export(true,false,false,false,true);return;}
             if(test&&args[0]=="--play"){Directory.CreateDirectory("test/play");Export(true,false,false,true);return;}
             if(test&&args[0]=="--relay"){ExportRelay();return;}
             if(test&&args[0]=="--icon"){Icon();return;}

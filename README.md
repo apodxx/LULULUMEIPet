@@ -1,10 +1,32 @@
-# 噜噜和噜妹 · Windows 桌宠 5.10
+# 噜噜和噜妹 · Windows 桌宠 5.12
 
 噜噜和噜妹会跟你一起敲键盘，换班前要先抱抱。右键打开「陪我玩」，还可以玩打地鼠、接住小饼干、捉迷藏和合成大噜噜。
 
-[下载最新版 Lulu.exe](https://github.com/apodxx/LULULUMEIPet/releases/latest/download/Lulu.exe) · [查看发布说明](https://github.com/apodxx/LULULUMEIPet/releases/latest)
+[下载当前 main 分支的 Lulu.exe](https://github.com/apodxx/LULULUMEIPet/raw/refs/heads/main/Lulu.exe) · [已发布的版本](https://github.com/apodxx/LULULUMEIPet/releases/latest)
 
 在 Windows 10 / 11 上双击下载好的 Lulu.exe 即可启动，无需安装。首次运行时，噜噜会出现在主屏幕右下角。如果旧版正在运行，请从托盘右键选择“退出桌宠”，再打开新版。
+
+## 一起听音乐
+
+[看 8 秒听歌演示](music-v5.12.mp4)
+
+打开音乐后，噜噜会戴上薄荷绿耳机，噜妹会换上粉色耳机，伴着音符轻轻摇摆。打字或移动鼠标时，桌宠会先跟着你工作。停手约两秒后，如果音乐还在播放，就会继续听。暂停或停止播放后会摘下耳机。动作按固定节奏播放，不会分析歌曲节拍。
+
+音乐跟随默认开启。右键点「关闭音乐跟随」即可关闭，重启后保留选择。手动互动、换班、打盹和小游戏优先。关闭跟随后仍可在「陪我玩」里点「戴耳机跳舞」。
+
+程序在本机查询 Windows 媒体会话的应用标识、播放状态和媒体类型。对于没有报告媒体状态的部分桌面播放器（如网易云音乐、QQ 音乐、酷狗和 Spotify），还会查看默认输出设备上对应应用的音量峰值。不会打开麦克风、录音、读取歌名或上传数据。建议使用 Windows 10 1809 或更高版本。有些网页会把视频标成音乐，个别播放器也可能不提供可用状态。
+
+## 闲下来时的小动作
+
+[看 13 秒待机动画演示](idle-v5.11.mp4)
+
+静置 26～44 秒后，当前值班的桌宠会随机做一个小动作。每只桌宠独立打乱动作顺序，一轮内不会重复。想立即看新动作，可以右键打开「陪我玩」。
+
+- 两只都会伸懒腰。噜噜会张嘴打哈欠，噜妹会歪着头舒展双手。
+- 噜噜会吹口哨，身边飘出音符，动画静音。选「偷偷抠鼻子」可以看他抠完盯着指尖看，再偷偷放进嘴里。
+- 噜妹会拿起小花镜，拍粉扑、涂口红，最后再照照镜子。
+
+键鼠跟随开启时，动鼠标或打字就能中断自动待机动作。
 
 ## 36 秒看桌宠
 
@@ -84,7 +106,7 @@
 
 [打盹戴墨镜](sleep-v5.3.gif) · [睡眠视频](sleep-v5.3.mp4) · [睡眠静帧](sleep-v5.3.png)
 
-右键选择“打个盹”，或静置约两分钟，噜噜会戴上深灰方框墨镜，噜妹会戴上玫瑰色猫眼墨镜。醒来时墨镜自动摘下。暂停跟随时可以右键选“起床啦”。
+静置约两分钟后，噜噜会戴上深灰方框墨镜，噜妹会戴上玫瑰色猫眼墨镜。自动打盹 45～75 秒后会自己醒来，继续随机做小动作。右键选「打个盹」可以让桌宠一直睡到你唤醒它。暂停跟随时可以右键选「起床啦」。
 
 [实际键位与招手](gestures-v5.2.gif) · [查看新造型](preview-v5.2.png) · [8 秒动作预览](Lulu-v5.2.mp4) · [GIF](Lulu-v5.2.gif)
 
@@ -125,6 +147,8 @@
 
 - art/heads.png 和 art/parts.png 为根据两张参考图生成的透明分层素材。art/Lulu.ico 为程序图标。
 - src/MiniGame.cs 管理四个游戏的窗口、计分、结算和导出。演示使用模拟鼠标，每秒 20 帧。
+- src/Idle.cs 管理待机动作顺序、手部和表情动画、补妆道具。运行 `.\Lulu.exe --idle` 可将 390 帧双人预览导出到 test/idle。
+- src/Music.cs 检测本地播放状态。编译时需要 Windows 10 1809 或更新系统自带的 Windows.Media.winmd 和 Windows.Foundation.winmd。运行 `.\Lulu.exe --music` 使用模拟播放与按键事件，将 240 帧双人演示导出到 test/music/frames。
 - src/HideGame.cs 负责捉迷藏，art/bedroom.png 提供场景。运行 `.\Lulu.exe --hide` 导出到 test/hide。
 - src/MergeGame.cs 负责合成、碰撞和堆叠。运行 `.\Lulu.exe --merge` 导出到 test/merge。捉迷藏与合成游戏共用 art/faces.png。
 - src/CatchGame.cs 负责接饼干，art/bakery.png 和 art/catch.png 提供场景和角色素材。运行 `.\Lulu.exe --catch` 导出到 test/catch。

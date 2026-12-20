@@ -21,7 +21,7 @@ class Portrait {
     public static BitmapSource Badge(){return Sprite(heads,155,51,758,758);}
     readonly DrawingGroup face,shades;
     readonly Point bridge;
-    public readonly DrawingGroup body,sleeve;
+    public readonly DrawingGroup body,sleeve,puffSleeve;
     readonly Point[] eyes=new Point[2];
     public Portrait(bool girl){
         int x=girl?939:140;
@@ -57,6 +57,20 @@ class Portrait {
                 double a=.36+i*.263;
                 Point p=new Point(404+32*Math.Cos(a),328-23*Math.Sin(a));
                 dc.DrawEllipse(Art.Rad("#ffdfd6","#f9bfb7","#ed9b95",.43,.23,.78,.85),null,p,5.6,5.1);
+            }
+        });
+        if(girl)puffSleeve=Art.Group(dc=>{
+            // A continuous shoulder cap rotates with the upper arm. Sample the
+            // plain fabric below the waist, leaving the duck on the bodice.
+            var shape=Geometry.Parse("M-36 15 C-44 -18 -23 -37 0 -37 C25 -37 43 -18 36 15 Q0 4 -36 15 Z");
+            dc.PushClip(shape);
+            dc.DrawImage(torso,new Rect(-168,-174,413,269));
+            dc.DrawGeometry(Art.Rad("#4afff3f1","#00ffeded","#6abb5e6a",.4,.25,.68,.84),null,shape);
+            dc.Pop();
+            for(int j=0;j<11;j++){
+                double offset=(j-5)*6.9;
+                dc.DrawEllipse(Art.Rad("#ffe3da","#f9bfb7","#e9918c",.43,.23,.78,.85),null,
+                    new Point(offset,10+.004*offset*offset),5.5,5.9);
             }
         });
     }
@@ -104,6 +118,13 @@ class Portrait {
         });
     }
     static readonly RadialGradientBrush lidMask=Mask();
+    // Sample clean fur beside the stitched mouth for the animated mouth poses.
+    public void CoverMouth(DrawingContext dc){
+        var brush=new DrawingBrush(face){ViewboxUnits=BrushMappingMode.Absolute,
+            Viewbox=new Rect(250,219,28,54),Stretch=Stretch.Fill};
+        dc.PushOpacityMask(lidMask);
+        dc.DrawRectangle(brush,null,new Rect(263,219,74,54));dc.Pop();
+    }
     static RadialGradientBrush Mask(){
         var g=new RadialGradientBrush();
         g.GradientStops.Add(new GradientStop(Colors.White,0));
@@ -111,7 +132,7 @@ class Portrait {
         g.GradientStops.Add(new GradientStop(Colors.Transparent,1));
         g.Freeze();return g;
     }
-    public void Draw(DrawingContext dc,bool girl,double blink,double joy,double sleep,double lookX,double lookY,double wobble){
+    public void Draw(DrawingContext dc,bool girl,double blink,double joy,double sleep,double lookX,double lookY,double wobble,double focus=0){
         dc.DrawDrawing(face);
         double wear=Scene.Smooth((sleep-.19)/.69);
         if(wear>=1){
@@ -125,6 +146,7 @@ class Portrait {
             // Draw a soft lid over the eye socket. The aperture closes from the
             // top rather than stretching the eyeball flat during a blink.
             double trackX=lookX*2.25+(x>300?1:-1)*(girl?1.1:3.1),trackY=lookY*1.55;
+            trackX*=1-.78*focus;trackY*=1-.78*focus;
             if(shut<.99 && Math.Abs(trackX)+Math.Abs(trackY)>.05){
                 var patch=new Rect(x-40,y-38,80,76);
                 var brush=new DrawingBrush(face){
@@ -134,6 +156,19 @@ class Portrait {
                 };
                 dc.PushOpacityMask(lidMask);
                 dc.DrawRectangle(brush,null,patch);dc.Pop();
+            }
+            if(focus>0&&shut<.99){
+                // Shift the iris within the socket as the pet watches a nearby prop.
+                var center=new Point(x+trackX,y+trackY);
+                var pupil=center+new Vector(lookX*3.7,lookY*3.5+2);
+                dc.PushOpacity(Scene.Smooth(focus*2.2));
+                dc.PushClip(new EllipseGeometry(center,r,r-1));
+                dc.DrawEllipse(Art.Rad("#ffffff","#fffdfa","#c8baba",.5,.35,.58,.72),null,center,r,r);
+                dc.DrawEllipse(Art.Rad("#15202c","#0e1c34","#6289a2",.54,.44,.58,.6),null,pupil,r-4,r-4);
+                dc.DrawEllipse(Art.Rad("#1c1b23","#070609","#171016",.56,.17,.75,.87),null,pupil,r-7,r-7);
+                dc.DrawEllipse(Brushes.White,null,pupil+new Vector(7,-9),4.4,4);
+                dc.DrawEllipse(Art.B("#7dfffffa"),null,pupil+new Vector(-7,9),1.7,1.7);
+                dc.Pop();dc.Pop();
             }
             if(shut<.001)continue;
             var area=new Rect(x-39,y-37,78,74);
