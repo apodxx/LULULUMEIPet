@@ -50,10 +50,10 @@ sealed class Playtime {
         }
         return false;
     }
-    enum Pose { Nuzzle, Shy, Five, Nibble, Music, Reach, Gift, Sip, Cheer, Whole, Bite, Piece, Last, Done, Beat }
+    enum Pose { Nuzzle, Shy, Five, Nibble, Music, Reach, Gift, Sip, Cheer, Whole, Bite, Piece, Last, Done, Beat, Hear, Sing, Bounce }
     // Frames share a desk-level pivot so the keyboard never follows the head.
     static class Frames {
-        internal static readonly DrawingGroup[,] All=new DrawingGroup[2,15];
+        internal static readonly DrawingGroup[,] All=new DrawingGroup[2,18];
         internal static readonly DrawingGroup LeftFive;
         internal static readonly DrawingGroup[] Orbs=new DrawingGroup[2];
         static Frames(){
@@ -62,17 +62,34 @@ sealed class Playtime {
             Sheet("joy",Pose.Gift,496,new[]{261,740,1219,286,750,1240});
             Sheet("cookie",Pose.Whole,503,new[]{240,728,1240,266,749,1260});
             Sheet("beats",Pose.Last,503,new[]{242,736,1245,268,752,1248});
+            Sheet("listen",Pose.Hear,501,new[]{249,751,1266,267,762,1261});
+            var bites=Load("bites");
+            var eating=new[]{Pose.Whole,Pose.Bite,Pose.Nibble,Pose.Piece,Pose.Last,Pose.Done};
+            for(int i=0;i<6;i++)
+                Snack(bites,eating[i],82+i%3*448,i/3*512,448,512,223,.845,.737);
+            Snack(Load("snacks"),Pose.Sip,887,0,887,887,367,.462,.428);
             // Keep the shoulder strap on the same side. The cheering pose
             // supplies the raised left paw, the nuzzle pose the resting right paw.
             LeftFive=Art.Group(dc=>{
-                dc.PushClip(Geometry.Parse("M-180 -360 H180 V-146 H75 L36 -80 L-6 24 H-180 Z"));
+                dc.PushClip(Geometry.Parse("M-180 -360 H180 V-145 H80 L56 -77 L30 -28 V24 H-180 Z"));
                 dc.DrawDrawing(All[0,(int)Pose.Cheer]);
                 dc.Pop();
-                dc.PushClip(Geometry.Parse("M64 -150 H180 V24 H-8 L29 -82 Z"));
-                dc.PushTransform(new MatrixTransform(1,-.055,.06,1,0,0));
+                dc.PushClip(Geometry.Parse("M60 -167 H180 V24 H16 V-30 L48 -79 Z"));
+                dc.PushOpacityMask(new LinearGradientBrush(Colors.Transparent,Colors.White,
+                    new Point(0,-154),new Point(0,-146)){MappingMode=BrushMappingMode.Absolute});
+                dc.PushOpacityMask(new LinearGradientBrush(Colors.Transparent,Colors.White,
+                    new Point(16,0),new Point(23,0)){MappingMode=BrushMappingMode.Absolute});
+                dc.PushTransform(new MatrixTransform(1,-.137,.055,1,0,-1));
                 dc.DrawDrawing(All[0,(int)Pose.Nuzzle]);
-                dc.Pop();dc.Pop();
+                dc.Pop();dc.Pop();dc.Pop();dc.Pop();
             });
+        }
+        static void Snack(BitmapSource sheet,Pose pose,int x,int y,int w,int h,int pivot,double sx,double sy){
+            var art=Seated(0,pose,Portrait.Sprite(sheet,x,y,w,h),pivot,sy);
+            var group=new DrawingGroup();
+            RenderOptions.SetBitmapScalingMode(group,BitmapScalingMode.HighQuality);
+            using(var dc=group.Open())dc.DrawImage(art,new Rect(-pivot*sx,pose==Pose.Sip?-346:-340,w*sx,h*sy));
+            group.Freeze();All[0,(int)pose]=group;
         }
         static BitmapSource Load(string sheet){
             var image=Portrait.Load("play-"+sheet+".png");
@@ -89,13 +106,61 @@ sealed class Playtime {
             var source=BitmapSource.Create(image.PixelWidth,image.PixelHeight,96,96,PixelFormats.Bgra32,null,data,stride);
             source.Freeze();return source;
         }
+        // Use the width of the shy pose at desk height as a guide only. Each
+        // gesture owns its whole outline, including the space under its arms.
+        // Fit the lower part once at load time, leaving faces and props intact.
+        static BitmapSource Seated(int id,Pose pose,BitmapSource cut,double pivot,double s){
+            bool girl=id==1;
+            double width;
+            switch(pose){
+                case Pose.Whole:case Pose.Bite:case Pose.Piece:case Pose.Last:case Pose.Done:case Pose.Nibble:
+                    width=girl?1:.916;break;
+                case Pose.Sip:width=girl?1.03:.993;break;
+                case Pose.Cheer:
+                    width=girl?1.03:1.07;break;
+                case Pose.Music:width=1.045;break;
+                case Pose.Beat:width=girl?1.03:1.11;break;
+                case Pose.Hear:case Pose.Sing:case Pose.Bounce:
+                    width=girl?1:.9;break;
+                default:return cut;
+            }
+            if(width==1)return cut;
+            int w=cut.PixelWidth,h=cut.PixelHeight,stride=w*4;
+            var pixels=new byte[h*stride];
+            var source=new FormatConvertedBitmap(cut,PixelFormats.Pbgra32,null,0);
+            source.CopyPixels(pixels,stride,0);
+            var row=new byte[stride];
+            for(int y=0;y<h;y++){
+                double blend=Scene.Smooth((y*s-259)/78);
+                if(blend==0)continue;
+                double waist=1+(width-1)*blend;
+                if(!girl&&(pose==Pose.Sip||pose==Pose.Nibble||(pose>=Pose.Whole&&pose<=Pose.Done)))
+                    waist+=.06*Math.Sin(Math.PI*blend);
+                double step=1/waist;
+                Buffer.BlockCopy(pixels,y*stride,row,0,stride);
+                for(int x=0;x<w;x++){
+                    double pos=pivot+(x-pivot)*step;
+                    int dest=y*stride+x*4;
+                    if(pos<0||pos>=w-1){Array.Clear(pixels,dest,4);continue;}
+                    int j=(int)pos;
+                    double mix=pos-j;
+                    for(int k=0;k<4;k++){
+                        int a=j*4+k;
+                        pixels[dest+k]=(byte)(row[a]*(1-mix)+row[a+4]*mix+.5);
+                    }
+                }
+            }
+            var fitted=BitmapSource.Create(w,h,96,96,PixelFormats.Pbgra32,null,pixels,stride);
+            fitted.Freeze();return fitted;
+        }
         static void Sheet(string name,Pose first,int split,int[] axis){
             BitmapSource sheet=Load(name);
             for(int i=0;i<6;i++){
                 int r=i/3,c=i%3,x=c*512,y=r*split,h=r==0?split:1024-y;
                 Pose pose=first+c;
+                if(r==0&&(pose==Pose.Nibble||pose==Pose.Sip||(pose>=Pose.Whole&&pose<=Pose.Done)))continue;
                 double s=r==1?.722:split<500?.757:.746;
-                var cut=Portrait.Sprite(sheet,x,y,512,h);
+                var cut=Seated(r,pose,Portrait.Sprite(sheet,x,y,512,h),axis[i]-x,s);
                 Rect bounds=new Rect((x-axis[i])*s,2-351,512*s,h*s);
                 var group=new DrawingGroup();
                 RenderOptions.SetBitmapScalingMode(group,BitmapScalingMode.HighQuality);
@@ -135,10 +200,15 @@ sealed class Playtime {
         dc.DrawGeometry(Art.B("#ea6092"),null,Geometry.Parse("M2 8 V-20 Q21 -15 16 -3 Q14 -9 8 -9 V9Z"));
     });
     static readonly double[] bites={.82,1.74,2.62};
-    static Pose Eating(double t,out double lift){
+    static Pose Eating(double t,bool girl,out double lift){
         int n=t<1.26?0:t<2.19?1:2;
         double delta=t-bites[n];
         lift=Hop((delta+.24)/.45);
+        if(!girl){
+            if(n==0)return delta<-.13?Pose.Whole:delta<.1?Pose.Bite:Pose.Nibble;
+            if(n==1)return delta<-.13?Pose.Nibble:delta<.12?Pose.Piece:Pose.Last;
+            return delta<.08?Pose.Last:Pose.Done;
+        }
         if(delta<-.13)return n==0?Pose.Whole:n==1?Pose.Nibble:Pose.Piece;
         if(delta<.10)return n==0?Pose.Bite:Pose.Last;
         return n==0?Pose.Nibble:n==1?Pose.Piece:Pose.Done;
@@ -209,17 +279,22 @@ sealed class Playtime {
                 y=6-6*sip+2*Math.Cos(11*t)*sip;
                 break;
             case "cookie":
-                double lift;pose=Eating(t,out lift);
-                y=5-8*lift+1.5*Math.Sin(16*t);
+                double lift;pose=Eating(t,id==1,out lift);
+                y=(id==0?1:5)-8*lift+1.5*Math.Sin(16*t);
                 angle=(id==0?1:-1)*(1.8*lift-1);
                 break;
             case "listen":
-                // Keep a single headphone pose for a gentle, continuous sway.
-                double swing=Math.Sin(t*Math.PI*1.32);
-                pose=Pose.Music;
-                angle=(id==0?-10:6)+5*swing;
-                x=(id==0?20:-10)+6*swing;
-                y=2+2.7*Math.Cos(t*Math.PI*2.64);
+                var motion=scene.motion;
+                pose=motion.Pose==MusicMotion.Gesture.Hear?Pose.Hear:
+                    motion.Pose==MusicMotion.Gesture.Sing?Pose.Sing:Pose.Bounce;
+                double swing=motion.Sway*(2.2+3.4*motion.Energy);
+                double nod=motion.Nod;
+                // The listening and raised paw illustrations already lean.
+                double tilt=pose==Pose.Sing?0:pose==Pose.Hear&&id==1?-5:5;
+                angle=swing-tilt;
+                x=1.35*swing+tilt*2;
+                y=2+2*Math.Cos(t*4)+nod*(pose==Pose.Bounce?10:7);
+                scale=1+.013*nod;
                 break;
             case "dance":
                 double rhythm=Math.Sin((t-.14)*Math.PI*2);
@@ -261,7 +336,7 @@ sealed class Playtime {
             Bubbles(dc,id,t);
             if(cheer>0)Accents(dc,pet,t,cheer,false,true);
         }else if(action=="cookie")Crumbs(dc,t,id==1);
-        else if(action=="listen")Accents(dc,pet,t*.6,env*.8,true,false);
+        else if(action=="listen")Accents(dc,pet,scene.motion.Notes,env*(.72+.28*scene.motion.Nod),true,false);
         else if(action=="dance"||action=="shy"||action=="pet")
             Accents(dc,pet,action=="pet"?scene.time:t,env,action=="dance",false);
         else if(pop>0){

@@ -1,0 +1,152 @@
+<Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Width="392" Height="603"
+      TextElement.FontFamily="Microsoft YaHei UI" TextElement.Foreground="#60391F"
+      TextOptions.TextFormattingMode="Ideal" UseLayoutRounding="True">
+  <Grid.Resources>
+    <Style TargetType="Button">
+      <Setter Property="Background" Value="#FFEACB"/>
+      <Setter Property="Foreground" Value="#A04B16"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="FontWeight" Value="Bold"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border Name="surface" CornerRadius="16" Background="{TemplateBinding Background}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="surface" Property="Opacity" Value=".78"/></Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="surface" Property="Opacity" Value=".54"/></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="surface" Property="BorderBrush" Value="#EE903F"/><Setter TargetName="surface" Property="BorderThickness" Value="1"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="TextBox">
+      <Setter Property="FontSize" Value="14"/>
+      <Setter Property="Foreground" Value="#5C351A"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+    </Style>
+    <DataTemplate x:Key="Row">
+      <Border Margin="0,0,0,7" Padding="9,0,12,0" Height="58" Background="#FFFDFC" CornerRadius="16"
+              BorderBrush="#F3DEC0" BorderThickness="1">
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="49"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="72"/>
+          </Grid.ColumnDefinitions>
+          <Image Width="44" Height="45" Source="{Binding Icon}" HorizontalAlignment="Left" RenderOptions.BitmapScalingMode="HighQuality"/>
+          <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="5,0,11,0">
+            <TextBlock Text="{Binding Label}" FontSize="14" FontWeight="Bold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Label}"/>
+            <DockPanel Margin="0,3,0,0">
+              <TextBlock DockPanel.Dock="Right" Margin="9,0,0,0" Text="{Binding Count}" FontSize="11" FontWeight="SemiBold" Foreground="#856552"/>
+              <Grid Height="6" VerticalAlignment="Center">
+                <Border Background="#F5EDE1" CornerRadius="3"/>
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="{Binding Fill}"/><ColumnDefinition Width="{Binding Rest}"/></Grid.ColumnDefinitions>
+                  <Border CornerRadius="3" Background="{Binding Color}"/>
+                </Grid>
+              </Grid>
+            </DockPanel>
+          </StackPanel>
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Visibility="{Binding Custom}" Margin="0,0,6,0">
+            <Button Tag="undo" Content="−" Width="26" Height="26" Background="#F7F1E9" Foreground="#805B40" ToolTip="撤销一次" IsEnabled="{Binding Undo}"/>
+            <Button Tag="remove" Content="×" Margin="4,0,0,0" Width="26" Height="26" Background="#FFF0E9" Foreground="#AC5843" ToolTip="移除每日任务"/>
+          </StackPanel>
+          <Button Grid.Column="3" Tag="go" Height="31" Content="{Binding Verb}" Background="{Binding Tint}" Foreground="{Binding Ink}" IsEnabled="{Binding Active}"/>
+        </Grid>
+      </Border>
+    </DataTemplate>
+  </Grid.Resources>
+  <Border Background="#35000000" CornerRadius="26" Margin="3,6,3,0"/>
+  <Border CornerRadius="26" Margin="2,1,2,4" BorderBrush="#FFFDF4" BorderThickness="2">
+    <Border.Background>
+      <LinearGradientBrush StartPoint="0,0" EndPoint=".1,1">
+        <GradientStop Color="#FFDB98" Offset="0"/>
+        <GradientStop Color="#FFF0D6" Offset=".29"/>
+        <GradientStop Color="#FFF7E8" Offset=".85"/>
+      </LinearGradientBrush>
+    </Border.Background>
+    <Grid Margin="16,0">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="89"/><RowDefinition Height="94"/><RowDefinition Height="57"/>
+        <RowDefinition Height="*"/><RowDefinition Height="30"/>
+      </Grid.RowDefinitions>
+      <Grid Name="Head" Background="Transparent" Cursor="SizeAll">
+        <StackPanel VerticalAlignment="Center" Margin="6,0,0,0">
+          <TextBlock Text="每日任务" FontSize="25" FontWeight="Bold" Foreground="#643413"/>
+          <TextBlock Name="Date" FontSize="12" Margin="1,4,0,0" Foreground="#885324"/>
+        </StackPanel>
+        <Image Name="Duo" Width="111" Height="111" Margin="0,5,55,-27" HorizontalAlignment="Right" VerticalAlignment="Top" RenderOptions.BitmapScalingMode="HighQuality"/>
+        <Path Fill="#F88B72" Data="M0,4 C0,-1 6,-2 8,2 C10,-2 16,-1 16,4 Q16,8 8,14 Q0,8 0,4" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,19,160,0" RenderTransformOrigin=".5,.5">
+          <Path.RenderTransform><RotateTransform Angle="-16"/></Path.RenderTransform>
+        </Path>
+        <Button Name="CloseBtn" Content="×" Width="28" Height="28" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,13,0,0" Background="#FFFAEA" Foreground="#8D5E39" FontSize="17" ToolTip="关闭"/>
+      </Grid>
+      <Border Grid.Row="1" CornerRadius="19" Padding="16,10" Background="#FFFDFC" BorderBrush="#F6D8AA" BorderThickness="1">
+        <StackPanel>
+          <DockPanel>
+            <TextBlock Name="Summary" Foreground="#BB510F" DockPanel.Dock="Right" FontSize="16" FontWeight="Bold"/>
+            <TextBlock DockPanel.Dock="Right" Name="Completed" VerticalAlignment="Center" Foreground="#856552" Margin="0,0,13,0" FontSize="12"/>
+            <TextBlock Name="Headline" Text="今日进度" FontSize="16" FontWeight="Bold"/>
+          </DockPanel>
+          <Border Height="12" Margin="0,7,0,9" Background="#F5E9D7" CornerRadius="6">
+            <Border Name="Progress" HorizontalAlignment="Left" Width="0" CornerRadius="6">
+              <Border.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                  <GradientStop Color="#FFBD42" Offset="0"/><GradientStop Color="#F78239" Offset="1"/>
+                </LinearGradientBrush>
+              </Border.Background>
+            </Border>
+          </Border>
+          <DockPanel>
+            <Border CornerRadius="9" Background="#DDF4E9" Padding="9,1" Margin="0,0,9,0"><TextBlock Name="Level" Foreground="#23695C" FontWeight="Bold" FontSize="12"/></Border>
+            <TextBlock Name="Bond" VerticalAlignment="Center" Foreground="#725341" FontSize="12"/>
+            <TextBlock Name="Reward" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="#B54B2E" FontSize="12" FontWeight="Bold"/>
+          </DockPanel>
+        </StackPanel>
+      </Border>
+      <Border Grid.Row="2" Background="#F9E6C7" Margin="0,11" CornerRadius="18" Padding="3">
+        <UniformGrid Columns="2">
+          <Button Name="PlayTab" Content="宠物互动"/>
+          <Button Name="MyTab" Content="我的打卡"/>
+        </UniformGrid>
+      </Border>
+      <DockPanel Grid.Row="3">
+        <StackPanel Name="Editor" DockPanel.Dock="Top" Visibility="Collapsed">
+          <Grid Height="36">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="72"/><ColumnDefinition Width="67"/></Grid.ColumnDefinitions>
+            <Border CornerRadius="12" Background="White" Padding="8,0" BorderBrush="#E9D1AC" BorderThickness="1">
+              <Grid>
+                <TextBlock Name="Placeholder" VerticalAlignment="Center" Foreground="#947A62" Text="每天想做什么？比如喝水" IsHitTestVisible="False"/>
+                <TextBox Name="TaskName" MaxLength="30" ToolTip="每日任务名称"/>
+              </Grid>
+            </Border>
+            <Border Grid.Column="1" Background="White" CornerRadius="12" Margin="5,0" BorderBrush="#E9D1AC" BorderThickness="1">
+              <DockPanel Margin="4,0,8,0">
+                <TextBlock DockPanel.Dock="Right" VerticalAlignment="Center" Text="次"/>
+                <TextBox Name="Target" MaxLength="2" Text="1" TextAlignment="Center" ToolTip="每日目标次数（1 到 99）"/>
+              </DockPanel>
+            </Border>
+            <Button Name="AddBtn" Grid.Column="2" Content="添加" Background="#F98A39" Foreground="#462400"/>
+          </Grid>
+          <TextBlock Name="Hint" Margin="4,6,0,8" FontSize="11" Foreground="#886043"/>
+        </StackPanel>
+        <Grid>
+          <StackPanel Name="Empty" VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="Collapsed">
+            <Image Name="Mascot" Width="85" Height="85" RenderOptions.BitmapScalingMode="HighQuality"/>
+            <TextBlock Text="今天想养成什么小习惯？" Margin="0,10,0,6" FontSize="15" FontWeight="Bold" TextAlignment="Center"/>
+            <TextBlock Text="填好名称和每天的次数，就能开始打卡啦" Foreground="#8A6346" TextAlignment="Center"/>
+          </StackPanel>
+          <ScrollViewer Name="Scroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+            <ItemsControl Name="Rows" ItemTemplate="{StaticResource Row}"/>
+          </ScrollViewer>
+        </Grid>
+      </DockPanel>
+      <TextBlock Name="Footer" Grid.Row="4" HorizontalAlignment="Center" Foreground="#886043" FontSize="11" Margin="0,1,0,0"/>
+    </Grid>
+  </Border>
+</Grid>

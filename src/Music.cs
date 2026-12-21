@@ -6,7 +6,7 @@ using System.Threading.Tasks;
 using Windows.Media;
 using Windows.Media.Control;
 
-// Sample off the dispatcher. Only the playback flag crosses into the scene.
+// Query playback state and peak levels off the dispatcher.
 // Missing WinRT types on older Windows builds must not prevent app startup.
 sealed class MusicMonitor {
     Task<bool> pending;
@@ -14,6 +14,7 @@ sealed class MusicMonitor {
     bool playing;
     public bool Poll(double now,bool enabled){
         if(!enabled){
+            Sample(false);
             playing=false;lastSound=-10;next=0;started=-10;
             if(pending!=null&&pending.IsCompleted)pending=null;
             return false;
@@ -29,6 +30,39 @@ sealed class MusicMonitor {
             pending=Task.Run((Func<bool>)Read);
         }
         return playing&&now-lastSound<4;
+    }
+
+    // Consume the maximum since the last animation frame, so brief attacks
+    // survive a delayed UI tick. Only the worker owns the COM meter.
+    volatile bool listening;
+    Task sampler;
+    float peak;
+    public float Sample(bool active){
+        listening=active;
+        if(active&&(sampler==null||sampler.IsCompleted))
+            sampler=Task.Run((Action)SampleLoop);
+        return System.Threading.Interlocked.Exchange(ref peak,0);
+    }
+    void SampleLoop(){
+        while(listening){
+            try{
+                using(var meter=Output.Open(null)){
+                    // Rebind periodically in case the player or output changes.
+                    for(int i=0;listening&&i<180;i++){
+                        float level=meter.Level();
+                        float seen;
+                        do{
+                            seen=System.Threading.Volatile.Read(ref peak);
+                            if(level<=seen)break;
+                        }while(System.Threading.Interlocked.CompareExchange(ref peak,level,seen)!=seen);
+                        System.Threading.Thread.Sleep(20);
+                    }
+                }
+            }catch(Exception){
+                // Headphones unplugged, device unavailable, or no meter.
+                for(int i=0;listening&&i<10;i++)System.Threading.Thread.Sleep(100);
+            }
+        }
     }
 
     static bool IsPlayer(string name){
@@ -76,7 +110,12 @@ sealed class MusicMonitor {
     }
     // For desktop players without transport controls, query the default output's
     // per-session peak meter. No audio buffers, song titles or microphones.
-    static class Output {
+    sealed class Output : IDisposable {
+        readonly IMeter meter;
+        Output(IMeter value){meter=value;}
+        public void Dispose(){Release(meter);}
+        public float Level(){float level;meter.GetPeakValue(out level);return level;}
+
         [ComImport,Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
         class Devices {}
         [ComImport,Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -86,7 +125,7 @@ sealed class MusicMonitor {
         }
         [ComImport,Guid("D666063F-1587-4E43-81F1-B948E807363F"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
         interface IDevice {
-            void Activate(ref Guid iid,int context,IntPtr activation,out IManager manager);
+            void Activate(ref Guid iid,int context,IntPtr activation,[MarshalAs(UnmanagedType.IUnknown)]out object instance);
         }
         [ComImport,Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
         interface IManager {
@@ -110,13 +149,18 @@ sealed class MusicMonitor {
         interface IMeter {void GetPeakValue(out float value);}
         static void Release(object obj){if(obj!=null)Marshal.ReleaseComObject(obj);}
         public static bool AudioActive(HashSet<string> reported){
+            using(var source=Open(reported))return source!=null;
+        }
+        // Detection requires sound from a known player. Once a music session
+        // is confirmed, prefer its meter and fall back to the output mix.
+        public static Output Open(HashSet<string> reported){
             var devices=(IDevices)new Devices();
-            IDevice device=null;IManager mgr=null;IEnumeration sessions=null;
+            IDevice device=null;object mgr=null;IEnumeration sessions=null;
             try{
                 devices.GetDefaultAudioEndpoint(0,1,out device);
                 Guid iid=typeof(IManager).GUID;
                 device.Activate(ref iid,23,IntPtr.Zero,out mgr);
-                mgr.GetSessionEnumerator(out sessions);
+                ((IManager)mgr).GetSessionEnumerator(out sessions);
                 int count;sessions.GetCount(out count);
                 for(int i=0;i<count;i++){
                     object session=null;
@@ -127,13 +171,21 @@ sealed class MusicMonitor {
                         uint pid;control.GetProcessId(out pid);if(pid==0)continue;
                         string name;
                         using(var p=Process.GetProcessById((int)pid))name=p.ProcessName;
-                        if(reported.Contains(name)||!IsPlayer(name))continue;
+                        if(!IsPlayer(name)||(reported!=null&&reported.Contains(name)))continue;
                         float peak;((IMeter)session).GetPeakValue(out peak);
-                        if(peak>.0001f)return true;
+                        if(peak>.0001f){
+                            var source=new Output((IMeter)session);
+                            session=null; // transfer ownership to source
+                            return source;
+                        }
                     }catch(COMException){}catch(ArgumentException){}catch(InvalidOperationException){}catch(InvalidCastException){}
                     finally{Release(session);}
                 }
-                return false;
+                if(reported!=null)return null;
+                object mix;
+                iid=typeof(IMeter).GUID;
+                device.Activate(ref iid,23,IntPtr.Zero,out mix);
+                return new Output((IMeter)mix);
             }finally{Release(sessions);Release(mgr);Release(device);Release(devices);}
         }
     }
@@ -143,6 +195,7 @@ sealed class MusicMonitor {
         return null;
     }
     public static void Check(){
+        MusicMotion.Check();
         if(!IsSong("cloudmusic.exe",false,false)||!IsSong("Player",true,false)||
            IsSong("Player",false,true)||IsSong("ChatGPT.exe",true,false)||
            Next("",false,true,true)!="listen"||Next("sleep",true,true,true)!="listen"||
@@ -150,5 +203,60 @@ sealed class MusicMonitor {
            Next("listen",false,false,true)!=""||Next("listen",false,true,false)!=""||
            Next("listen",false,true,true)!=null||Next("",false,true,false)!=null)
             throw new Exception("Music activation");
+    }
+}
+
+// Drive a short nod from a rise above the recent level, not absolute volume.
+// Keep the sway continuous across beats and only change gestures after a phrase.
+sealed class MusicMotion {
+    public enum Gesture { Hear, Sing, Bounce }
+    public Gesture Pose {get;private set;}
+    public double Sway {get;private set;}
+    public double Nod {get;private set;}
+    public double Energy {get;private set;}
+    public double Notes {get;private set;}
+    double average,previous,phase,last,changed,period=.65,beat=-2,strength;
+    int hits;
+    public void Step(double age,double level){
+        double dt=Math.Min(.12,Math.Max(0,age-last));
+        last=age;
+        average+=(level-average)*(1-Math.Exp(-dt/.64));
+        double rise=(level-previous)/Math.Max(.0003,average);
+        previous=level;
+        double gap=age-beat;
+        bool attack=gap>.23&&level>.0003&&level>average*1.1&&rise>.12;
+        if(attack){
+            if(gap<1.1)period+=.28*(Math.Max(.32,gap)-period);
+            strength=.45+.55*Scene.Clamp(rise);
+            beat=age;hits++;
+        }
+        double elapsed=age-beat;
+        if(elapsed>1.6)period+=(.75-period)*dt;
+        double drive=Scene.Clamp(level/Math.Max(.0003,average*1.6));
+        Energy+=(drive-Energy)*(1-Math.Exp(-dt/.32));
+        phase+=Math.PI*dt/period;
+        Sway=Math.Sin(phase);
+        Nod=strength*Scene.Smooth(elapsed/.07)*(1-Scene.Smooth((elapsed-.07)/.22));
+        Notes+=dt*(.46+.32*Energy+.26*Nod);
+        double held=age-changed;
+        if((attack&&hits>=4&&held>=1.45)||held>3.65){
+            if(Pose==Gesture.Hear)Pose=Gesture.Sing;
+            else if(Pose==Gesture.Sing&&elapsed<1.5)Pose=Gesture.Bounce;
+            else Pose=Gesture.Hear;
+            changed=age;hits=0;
+        }
+    }
+    public static void Check(){
+        var steady=new MusicMotion();
+        var pulse=new MusicMotion();
+        int gestures=0;
+        for(int i=0;i<250;i++){
+            double age=i*.04;
+            steady.Step(age,.1);
+            pulse.Step(age,i%10==0?.32:.05);
+            gestures|=1<<(int)pulse.Pose;
+            if(i==62&&(pulse.Nod<.8||steady.Nod>.01))throw new Exception("Music accents");
+        }
+        if(gestures!=7||pulse.period>.46||steady.period<.7)throw new Exception("Music movement");
     }
 }

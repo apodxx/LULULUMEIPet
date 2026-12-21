@@ -12,6 +12,7 @@ class Scene {
         for(int i=0;i<2;i++){started[i]=-5;strikes[i]=32;previousPose[i]=new Vector();}
     }
     public readonly Playtime play=new Playtime();
+    public MusicMotion motion=new MusicMotion();
     public string action="";
     double wakeStart=-1,restAtWake;
     IdlePose release;
@@ -23,6 +24,7 @@ class Scene {
             wakeStart=now;
             restAtWake=Smooth(age/.6);
         }
+        if(next=="listen")motion=new MusicMotion();
         if(next=="bubbles")play.Reset();
         action=next;
         age=0;

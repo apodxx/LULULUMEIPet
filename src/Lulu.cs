@@ -17,7 +17,7 @@ using Forms=System.Windows.Forms;
 
 
 [assembly: AssemblyTitle("噜噜和噜妹")]
-[assembly: AssemblyVersion("5.12.0.0")]
+[assembly: AssemblyVersion("5.14.0.0")]
 
 static class Art {
     static Dictionary<string,SolidColorBrush> colors=new Dictionary<string,SolidColorBrush>();
@@ -140,9 +140,20 @@ class DeskWindow:Window {
     double downAt;
     bool twice,petting,dragged,restorePass;
     GameWindow gameWindow;
+    readonly DailyTasks daily;
+    DailyWindow diary;
+    double nextDayCheck,badgeUntil,hoverUntil;
+    string reward="";
+    bool counted;
+    static readonly Rect taskBadge=new Rect(448,427,138,56);
     IntPtr hwnd;
     public DeskWindow(bool test){
         testing=test;idle=new IdleSchedule(random);
+        daily=new DailyTasks(test?null:Path.Combine(Path.GetDirectoryName(prefs),"daily.txt"),()=>DateTime.Today);
+        daily.Changed+=delegate(string note){
+            reward=note;badgeUntil=watch.Elapsed.TotalSeconds+3;
+            InvalidateVisual();
+        };
         Title="噜噜和噜妹";WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;
         AllowsTransparency=true;Background=null;ShowInTaskbar=false;Topmost=true;ShowActivated=false;
         WindowStartupLocation=WindowStartupLocation.Manual;
@@ -172,7 +183,7 @@ class DeskWindow:Window {
             timer.Interval=TimeSpan.FromMilliseconds(25);timer.Tick+=Update;timer.Start();
             if(test){Left=Top=-10000;Play("sip");}
         };
-        Closed+=delegate{keyTimer.Stop();timer.Stop();if(tray!=null){tray.Visible=false;tray.Dispose();trayIcon.Dispose();}};
+        Closed+=delegate{if(diary!=null)diary.Close();music.Poll(0,false);keyTimer.Stop();timer.Stop();if(tray!=null){tray.Visible=false;tray.Dispose();trayIcon.Dispose();}};
         MouseRightButtonUp+=delegate(object o,MouseButtonEventArgs e){MenuOpen();e.Handled=true;};
         MouseLeftButtonDown+=Down;
         MouseMove+=MovePet;
@@ -220,6 +231,7 @@ class DeskWindow:Window {
     void Play(string id,bool automatic=false){
         if(restorePass&&id!="bubbles"){restorePass=false;SetPass(true);}
         begin=watch.Elapsed.TotalSeconds;
+        counted=automatic;
         if(!automatic)idle.Reset(begin);
         scene.StartAction(id,begin);lastTap=-1;lastMouse=-3;
     }
@@ -230,17 +242,45 @@ class DeskWindow:Window {
         scene.followMouse=scene.mouseX=scene.mouseY=0;
         timer.Interval=TimeSpan.FromMilliseconds(16);
     }
-    void OpenGame(MiniGame game){
-        if(change>=0||gameWindow!=null||dragMode!=0)return;
-        bool restoreVisible=IsVisible;
+    Rect WorkArea(){
         var area=Forms.Screen.FromHandle(hwnd).WorkingArea;
         var matrix=PresentationSource.FromVisual(this).CompositionTarget.TransformFromDevice;
-        var work=new Rect(matrix.Transform(new Point(area.Left,area.Top)),matrix.Transform(new Point(area.Right,area.Bottom)));
+        return new Rect(matrix.Transform(new Point(area.Left,area.Top)),matrix.Transform(new Point(area.Right,area.Bottom)));
+    }
+    void OpenTasks(){
+        if(gameWindow!=null||dragMode!=0)return;
+        daily.Refresh();
+        if(diary==null){
+            diary=new DailyWindow(daily,DoTask,WorkArea(),new Rect(Left,Top,Width,Height),testing);
+            diary.Closed+=delegate{diary=null;SyncKeys();};
+            diary.IsKeyboardFocusWithinChanged+=delegate{SyncKeys();};
+        }
+        diary.Show();
+        if(!testing)diary.Activate();
+    }
+    void DoTask(string id){
+        if(change>=0||gameWindow!=null||dragMode!=0)return;
+        if(!IsVisible)Show();
+        scene.ClearKeys();
+        if(id=="relay")Exchange();
+        else if(id=="game")OpenGame(new MoleGame(random));
+        else if(id=="five")Play(daily.Pets.Find(g=>g.Id=="five").Count==0?"fiveR":"fiveL");
+        else Play(id);
+    }
+    void OpenGame(MiniGame game){
+        if(change>=0||gameWindow!=null||dragMode!=0)return;
+        bool restoreVisible=IsVisible,restoreTasks=diary!=null&&diary.IsVisible;
+        if(restoreTasks)diary.Hide();
+        bool hadReward=daily.Pets.Find(g=>g.Id=="game").Done;
+        game.Scored+=points=>daily.Record("game",points);
         Play("");
-        gameWindow=new GameWindow(game,work,testing);
+        gameWindow=new GameWindow(game,WorkArea(),testing);
         gameWindow.Closed+=delegate{
             gameWindow=null;Play("");
             if(restoreVisible)Show();
+            if(restoreTasks&&diary!=null)diary.Show();
+            if(!hadReward&&daily.Pets.Find(g=>g.Id=="game").Done)
+                badgeUntil=watch.Elapsed.TotalSeconds+3;
             SyncKeys();timer.Start();
         };
         timer.Stop();Hide();SyncKeys();
@@ -253,6 +293,8 @@ class DeskWindow:Window {
             var item=new MenuItem{Header=label,Padding=new Thickness(10,5,14,5)};
             item.Click+=delegate{fn();};m.Items.Add(item);
         };
+        daily.Refresh();
+        add("每日任务   "+daily.Done+" / "+daily.Total+"    Lv. "+daily.Level,OpenTasks);
         if(change<0){
             add(scene.who==0?"叫噜妹来换班":"叫噜噜来换班",Exchange);
             var games=new MenuItem{Header="陪我玩",Padding=new Thickness(10,5,14,5)};
@@ -318,6 +360,7 @@ class DeskWindow:Window {
     void Down(object sender,MouseButtonEventArgs e){
         if(change>=0)return;
         Point p=ScenePoint(e.GetPosition(this),scale);double y=p.Y;
+        if(ShowBadge&&taskBadge.Contains(p)){OpenTasks();e.Handled=true;return;}
         if(scene.action=="bubbles"&&scene.play.Pop(p,scene.age)){
             idle.Reset(watch.Elapsed.TotalSeconds);e.Handled=true;InvalidateVisual();return;
         }
@@ -360,7 +403,7 @@ class DeskWindow:Window {
     // No text conversion, system hooks or input history.
     static readonly Func<int,bool> IsDown=id=>GetAsyncKeyState(id)<0;
     void UpdateKeys(object sender,EventArgs e){
-        if(testing||!IsVisible||paused||!showKeys||dragMode!=0||change>=0)return;
+        if(testing||!IsVisible||paused||!showKeys||dragMode!=0||change>=0||(diary!=null&&diary.IsKeyboardFocusWithin))return;
         RefreshKeys(watch.Elapsed.TotalSeconds,IsDown);
     }
     void RefreshKeys(double now,Func<int,bool> keyDown){
@@ -387,7 +430,11 @@ class DeskWindow:Window {
         if(testing){
             double dt=t-launch;
             if(testStage==0&&dt>.56){
-                KeyLayout.Check();IdleSchedule.Check();MusicMonitor.Check();
+                KeyLayout.Check();IdleSchedule.Check();MusicMonitor.Check();DailyTasks.Check();
+                OpenTasks();diary.CheckWindow();
+                if(diary!=null||daily.Done!=2||scene.action!="pet"||TaskAt("cookie",2)!=null||
+                    TaskAt("cookie",2.8)!="cookie"||TaskAt("fiveL",.5)!="five"||
+                    TaskAt("fiveR",.5)!="five"||TaskAt("pet",.42)!="pet")throw new Exception("Daily panel");
                 foreach(string move in new[]{"stretch","whistle","mischief","makeup"}){
                     scene.who=move=="makeup"?1:0;
                     Play(move,true);scene.age=1.2;
@@ -439,15 +486,20 @@ class DeskWindow:Window {
                 MergeGame.Check();
                 int before=scene.who;
                 foreach(var mini in new MiniGame[]{new MoleGame(random),new CatchGame(random),new HideGame(random),new MergeGame(random)}){
+                    int expected=daily.Pets.Find(g=>g.Id=="game").Count;
+                    mini.Scored+=points=>expected=Math.Min(5,expected+points);
                     OpenGame(mini);
                     if(gameWindow==null||IsVisible||keyTimer.IsEnabled)throw new Exception("Game launch");
                     gameWindow.CheckWindow();
+                    if((mini is MoleGame&&expected!=4)||daily.Pets.Find(g=>g.Id=="game").Count!=expected)
+                        throw new Exception("Game task progress: "+mini.Title);
                     if(gameWindow!=null||!IsVisible||!pass||scene.who!=before)throw new Exception("Game restore");
                 }
                 SetPass(false);SetSize(.66);Left-=15;Top-=10;Exchange();testStage++;
             }
             if(testStage==1&&scene.who==1&&change<0){
-                if(pass||Width!=396||scene.exchange>=0)throw new Exception("Restore or resize failed");
+                if(pass||Width!=396||scene.exchange>=0||!daily.Pets.Find(g=>g.Id=="relay").Done)
+                    throw new Exception("Restore, relay task or resize failed");
                 Exchange();testStage++;
             }
             if(testStage==2&&scene.who==0&&change<0){
@@ -457,6 +509,7 @@ class DeskWindow:Window {
             if(testStage==3&&t-lastTap>.35){Close();return;}
             if(t>2*Relay.Duration+8)throw new Exception("Smoke test timeout");
         }
+        if(t>=nextDayCheck){daily.Refresh();nextDayCheck=t+1;}
         if(!IsVisible){timer.Interval=TimeSpan.FromMilliseconds(280);return;}
         var p=Forms.Cursor.Position;
         double dx=p.X-previous.X,dy=p.Y-previous.Y;previous=p;
@@ -476,12 +529,17 @@ class DeskWindow:Window {
         }
         if(change>=0&&t-change>=Relay.Duration){
             scene.who=1-scene.who;change=-1;Play("");SavePrefs();
+            daily.Record("relay");
         }
         scene.exchange=change>=0?t-change:-1;
         if(dragMode==1&&!petting&&t-downAt>=.45&&change<0){
             Play("pet");petting=true;
         }
         scene.age=Math.Max(0,t-begin);
+        if(!counted){
+            string task=TaskAt(scene.action,scene.age);
+            if(task!=null){counted=true;daily.Record(task);}
+        }
         if(petting&&dragMode==1&&scene.action=="pet"&&scene.age>1.77){
             begin=t-1.77;scene.age=1.77;
         }
@@ -500,6 +558,9 @@ class DeskWindow:Window {
                 if(move!=null)Play(move,true);
             }
         }
+        bool listening=scene.action=="listen"&&!busy&&followMusic&&!testing;
+        float peak=music.Sample(listening);
+        if(listening)scene.motion.Step(scene.age,peak);
         if(dragMode==0){rx*=.73;ry*=.73;pinch*=.73;}
         scene.rubX=rx;scene.rubY=ry;scene.squeeze=pinch;
         double frameStep=Math.Min(.055,t-scene.time);
@@ -510,6 +571,9 @@ class DeskWindow:Window {
         bool holdMouse=mouseAge<1.4&&!paused&&scene.action==""&&!busy;
         scene.followMouse=Scene.Clamp(scene.followMouse+frameStep*(holdMouse?1/.30:-1/.32));
         Point local=PointFromScreen(new Point(p.X,p.Y));
+        if(IsMouseOver)hoverUntil=t+.85;
+        var cursor=ShowBadge&&taskBadge.Contains(ScenePoint(local,scale))?Cursors.Hand:null;
+        if(Cursor!=cursor)Cursor=cursor;
         scene.lookX=paused?0:Math.Tanh((local.X-Width/2)/260);
         scene.lookY=paused?0:Math.Tanh((local.Y-Height*.33)/240);
         bool animate=busy||scene.action!=""||t-lastTap<.42||t-lastMouse<1.85||t-launch<.5||Math.Abs(rx)+Math.Abs(ry)>.03||t%3.77<.32||t%4.35<.32;
@@ -517,8 +581,40 @@ class DeskWindow:Window {
         timer.Interval=TimeSpan.FromMilliseconds(change>=0?15:scene.action=="listen"?40:transitioning||(animate&&scene.action!="sleep")?18:52);
         InvalidateVisual();
     }
+    static string TaskAt(string action,double age){
+        switch(action){
+            case "pet":return age>=.32?"pet":null;
+            case "fiveL":case "fiveR":return age>=.4?"five":null;
+            case "cookie":return age>=2.72?"cookie":null;
+            default:return null;
+        }
+    }
+    bool ShowBadge {get{return change<0&&dragMode==0&&scene.action!="bubbles"&&
+        (IsMouseOver||watch.Elapsed.TotalSeconds<Math.Max(badgeUntil,hoverUntil));}}
     protected override void OnRender(DrawingContext dc){
-        dc.PushTransform(new ScaleTransform(scale,scale));dc.PushTransform(new TranslateTransform(0,12));scene.Paint(dc);dc.Pop();dc.Pop();
+        dc.PushTransform(new ScaleTransform(scale,scale));dc.PushTransform(new TranslateTransform(0,12));scene.Paint(dc);
+        if(ShowBadge){
+            var b=taskBadge;
+            Art.Box(dc,"#FFF8E9",Art.P("#F0C68A",2),b.X,b.Y,b.Width,b.Height,22);
+            double x=b.X+b.Width/2;
+            bool gained=reward!=""&&watch.Elapsed.TotalSeconds<badgeUntil;
+            if(gained){
+                var heart=scene.pets[scene.who].love;
+                Art.Place(dc,heart,x-26,b.Top+20,0,.33);
+                double age=3+watch.Elapsed.TotalSeconds-badgeUntil;
+                for(int i=0;i<3;i++){
+                    double u=Scene.Clamp((age-i*.18)/1.04);
+                    if(u<=0||u>=1)continue;
+                    Art.Place(dc,heart,99+10*Math.Sin(u*7)+32*(i-1),275-149*u,
+                        -12+25*i,.48*Math.Sin(Math.PI*u));
+                }
+            }
+            Art.Text(dc,gained?"+10":"Lv."+daily.Level+"  "+Math.Floor(daily.Progress*100+.0001)+"%",
+                gained?"#B34C23":"#724628",21,x+(gained?12:0),b.Top+19);
+            Art.Box(dc,"#EFDFC9",null,b.X+15,b.Y+37,108,9,4.5);
+            Art.Box(dc,"#F49135",null,b.X+15,b.Y+37,108*daily.Progress,9,4.5);
+        }
+        dc.Pop();dc.Pop();
     }
 }
 
@@ -556,7 +652,7 @@ class Program {
     }
     static void Export(bool movie,bool gestures=false,bool nap=false,bool playtime=false,bool idleDemo=false,bool musicDemo=false){
         var duo=new[]{new Scene(),new Scene()};
-        int frames=idleDemo?390:playtime?855:nap?120:gestures?150:movie?240:1;
+        int frames=musicDemo?450:idleDemo?390:playtime?855:nap?120:gestures?150:movie?240:1;
         for(int frame=0;frame<frames;frame++){
             int w=movie?960:1320,h=movie?424:566;
             var visual=new DrawingVisual();
@@ -568,13 +664,19 @@ class Program {
                     var scene=duo[i];scene.who=i;double t=frame/30.0;
                     scene.time=t+1+i*.4;scene.lookX=i==0?.65:-.65;
                     if(musicDemo){
-                        bool playing=frame>=21&&frame<207;
-                        if(frame==87){
+                        bool playing=frame>=21&&frame<417;
+                        if(frame==305){
                             scene.StartAction("",scene.time);scene.Strike('M',scene.time);
                         }
-                        string next=MusicMonitor.Next(scene.action,false,playing,frame<87||frame>=129);
+                        string next=MusicMonitor.Next(scene.action,false,playing,frame<305||frame>=347);
                         if(next!=null)scene.StartAction(next,scene.time);
                         else scene.age+=1.0/30;
+                        if(scene.action=="listen"){
+                            // Synthetic accents exercise both tempos without playing audio.
+                            int beat=frame<147?20:12;
+                            double level=.04+(frame%beat<2?.34:.02);
+                            scene.motion.Step(scene.age,level);
+                        }
                         scene.Paint(dc);dc.Pop();dc.Pop();continue;
                     }
                     if(idleDemo){

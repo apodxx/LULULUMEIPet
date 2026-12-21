@@ -27,9 +27,11 @@ abstract class MiniGame {
     protected abstract void DrawReady(DrawingContext dc);
     protected virtual void DrawPointer(DrawingContext dc,Point p){}
     protected abstract Point Demo(double t,Point previous);
+    public event Action<int> Scored;
     protected void Award(int points){
         Score=Math.Max(0,Score+points);
         Best=Math.Max(Best,Score);
+        if(points>0&&Scored!=null)Scored(points);
     }
     protected static Brush Gradient(string top,string bottom){
         return new LinearGradientBrush(Art.B(top).Color,Art.B(bottom).Color,90);
