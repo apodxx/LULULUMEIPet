@@ -6,11 +6,15 @@ using System.Windows.Media.Imaging;
 // Full-body frames are anchored at the floor between the feet. Every pose
 // has its own outline. Scale is uniform, even during takeoff and landing.
 sealed class Relay {
-    public const double Duration=5.6;
+    public const double Meet=1.4, Goodbye=4.7, Duration=6.4;
     const double Floor=459;
-    enum Pose { Stand, Step, Stride, Invite, Close, Hop, Turn, Bye, Enter, Pass, Opposite, Gather, Left, Right, Ready, Count }
+    enum Pose { Stand, Step, Stride, Invite, Center, Pivot, Turn, Bye, Enter, Pass, Opposite, Gather, Left, Right, Ready, Count }
     readonly DrawingGroup[,] poses=new DrawingGroup[2,(int)Pose.Count];
-    readonly DrawingGroup hug,bump;
+    readonly DrawingGroup hug;
+    public DrawingGroup Hug {get{return hug;}}
+    public void Partners(DrawingContext dc,double gap,double lift,bool close,bool returning){
+        for(int i=0;i<2;i++)Doll(dc,i,returning?Pose.Center:Pose.Invite,gap,lift,(i==0?1:-1)*(close?2:0));
+    }
     static DrawingGroup Frame(BitmapSource sheet,int x,int y,int right,int bottom,
                               int pivot,int sole,double scale){
         var cut=Portrait.Sprite(sheet,x,y,right-x,bottom-y);
@@ -29,7 +33,7 @@ sealed class Relay {
         var right=Portrait.Load("relay-right.png");
         var stride=Portrait.Load("relay-stride.png");
         var toward=Portrait.Load("relay-toward.png");
-        var g=Portrait.Load("relay-turn.png");
+        var mei=Portrait.Load("relay-mei.png");
         var h=Portrait.Load("relay-steps.png");
         var pair=Portrait.Load("relay-pair.png");
         poses[0,(int)Pose.Stand]=Frame(a,12,5,480,759,250,736,.539);
@@ -43,23 +47,25 @@ sealed class Relay {
         poses[0,(int)Pose.Left]=Frame(toward,79,0,584,878,320,855,.459);
         poses[0,(int)Pose.Right]=Frame(toward,626,0,1124,878,886,855,.459);
         poses[0,(int)Pose.Ready]=Frame(toward,1225,0,1682,878,1451,855,.459);
-        poses[0,(int)Pose.Invite]=Frame(right,1236,6,1755,875,1435,860,.457);
-        poses[0,(int)Pose.Close]=Frame(b,561,33,1026,758,768,742,.55);
-        poses[0,(int)Pose.Hop]=Frame(b,1032,7,1517,684,1274,671,.54);
-        poses[0,(int)Pose.Turn]=Frame(b,1519,42,1984,761,1797,742,.556);
         poses[0,(int)Pose.Bye]=Frame(a,1495,8,1983,753,1725,734,.539);
-        poses[1,(int)Pose.Stand]=Frame(g,315,80,620,588,468,572,.797);
+        poses[1,(int)Pose.Left]=Frame(mei,73,6,616,835,342,811,.495);
+        poses[1,(int)Pose.Right]=Frame(mei,1205,6,1736,835,1471,811,.495);
+        poses[1,(int)Pose.Ready]=Frame(mei,640,6,1170,835,905,811,.495);
+        poses[1,(int)Pose.Stand]=poses[1,(int)Pose.Ready];
         poses[1,(int)Pose.Step]=Frame(h,14,679,303,1193,160,1174,.782);
         poses[1,(int)Pose.Stride]=Frame(h,317,677,616,1194,469,1177,.782);
-        poses[1,(int)Pose.Invite]=Frame(g,936,80,1237,590,1096,572,.797);
-        poses[1,(int)Pose.Close]=Frame(h,961,676,1246,1193,1113,1179,.783);
-        poses[1,(int)Pose.Hop]=Frame(g,316,683,616,1169,468,1150,.785);
-        poses[1,(int)Pose.Turn]=Frame(g,927,705,1249,1207,1044,1188,.796);
         poses[1,(int)Pose.Bye]=Frame(h,633,678,949,1193,788,1178,.782);
-        // Use the joint poses at contact to preserve the overlapping arms,
-        // the two cheeks touching and the small tail between the shorts.
+        // Register facing, front and quarter turns on the same foot line.
+        var pivot=Portrait.Load("relay-pivot.png");
+        poses[0,(int)Pose.Invite]=Frame(pivot,52,0,379,490,193,474,.841);
+        poses[0,(int)Pose.Center]=Frame(pivot,433,0,723,490,580,474,.841);
+        poses[0,(int)Pose.Pivot]=Frame(pivot,790,0,1092,490,944,474,.841);
+        poses[0,(int)Pose.Turn]=Frame(pivot,1123,0,1490,490,1320,474,.841);
+        poses[1,(int)Pose.Invite]=Frame(pivot,10,497,338,1017,200,998,.790);
+        poses[1,(int)Pose.Center]=Frame(pivot,423,497,734,1017,579,998,.790);
+        poses[1,(int)Pose.Pivot]=Frame(pivot,806,497,1117,1017,951,998,.790);
+        poses[1,(int)Pose.Turn]=Frame(pivot,1150,497,1514,1017,1303,998,.790);
         hug=Frame(pair,97,39,826,811,461,790,.536);
-        bump=Frame(pair,883,70,1804,805,1346,782,.548);
     }
     static double S(double t,double a,double b){return Scene.Smooth((t-a)/(b-a));}
     static double Arc(double t,double a,double b){
@@ -81,109 +87,109 @@ sealed class Relay {
         dc.DrawDrawing(poses[id,(int)pose]);
         dc.Pop();dc.Pop();dc.Pop();
     }
-    // Never reset the gaze to the camera between two rightward strides.
-    // Alternate planted feet and passing poses, easing out on the last step.
-    void Approach(DrawingContext dc,double t){
-        double u=Scene.Clamp((t-.32)/.81);
+    // Hold a single silhouette, changing poses during weight transfer.
+    // Adjust the ankle pivot when the head leans outward on a quarter turn.
+    void Step(DrawingContext dc,int id,Pose a,Pose b,double mix,double gap,double lift,
+              double angle,double size=1,bool mirror=false,double near=0){
+        Pose pose=mix<.5?a:b;
+        if(a!=b&&b==Pose.Turn){
+            double offset=(id==0?23:29)*(mix-(pose==b?1:0));
+            gap+=offset;
+        }
+        Doll(dc,id,pose,gap,lift,angle,size,mirror,near);
+    }
+    // Same two-step path in either direction; the girl no longer switches
+    // from a front-facing desk pose straight to a mid-air leap.
+    void Worker(DrawingContext dc,int id,double edge,bool leaving){
+        double side=id==0?-1:1;
+        double u=Scene.Clamp((edge-.41)/.84);
+        double gap=128*Scene.Smooth(u);
+        double near=1-S(edge,.4,1.22);
+        double beat=2*Math.PI*u;
+        double lift=9*Math.Sin(beat)*Math.Sin(beat);
+        double tilt=side*1.65*Math.Sin(beat);
+        Pose front=Pose.Ready;
+        Pose first=id==0?Pose.Right:Pose.Left;
+        Pose last=id==0?Pose.Left:Pose.Right;
+        Pose end=leaving?Pose.Center:Pose.Invite;
+        Pose a,b;double blend;
+        if(u<.28){a=front;b=first;blend=S(u,.05,.18);}
+        else if(u<.54){a=first;b=Pose.Stand;blend=S(u,.33,.48);}
+        else if(u<.79){a=Pose.Stand;b=last;blend=S(u,.55,.69);}
+        else{a=last;b=end;blend=S(u,.81,.98);}
+        Step(dc,id,a,b,blend,gap,lift,tilt,1+.225*near,false,near);
+    }
+    static readonly Pose[] strideCycle={Pose.Enter,Pose.Pass,Pose.Opposite,Pose.Pass,Pose.Enter,Pose.Gather};
+    void Visitor(DrawingContext dc,int id,double edge,bool leaving){
+        double u=Scene.Clamp((edge-.37)/.99);
         if(u<=0)return;
-        double scale=.69+.31*S(u,0,.70);
-        double gap=128+66*(1-u)*(1-u);
-        double beat=u*3;
-        double bob=Math.Sin(beat*Math.PI);
-        double lift=bob*bob*(11-7*u);
-        Pose step=u<.16?Pose.Enter:u<.31?Pose.Pass:u<.47?Pose.Opposite:
-                  u<.62?Pose.Pass:u<.75?Pose.Enter:u<.82?Pose.Pass:
-                  u<.94?Pose.Gather:Pose.Invite;
-        dc.PushOpacity(S(u,0,.22));
-        Doll(dc,0,step,gap,lift,1.8*bob*(1-u),scale);
+        double scale=.65+.35*S(u,.04,.94);
+        double gap=128+83*(1-Scene.Smooth(u));
+        double beat=3*Math.PI*u;
+        double lift=Math.Sin(beat)*Math.Sin(beat)*(12-5*u);
+        double tilt=(id==0?1:-1)*1.7*Math.Sin(beat);
+        dc.PushOpacity(S(u,0,.26));
+        Pose end=leaving?Pose.Bye:Pose.Invite;
+        if(leaving&&u>.81){
+            // Turn to wave before the visitor heads off the edge.
+            double wave=S(edge,1.37,1.61);
+            Step(dc,id,Pose.Bye,Pose.Center,wave,gap,lift,tilt+2*Math.Sin(wave*Math.PI),scale);
+        }else if(id==0&&!leaving){
+            double n=u*6;
+            int i=Math.Min(5,(int)n);
+            Step(dc,id,strideCycle[i],i==5?end:strideCycle[i+1],S(n-i,.49,1),
+                 gap,lift,tilt,scale);
+        }else{
+            Pose step=u<.47?Pose.Step:Pose.Stride;
+            double blend=u<.47?S(u,.24,.37):S(u,.56,.69);
+            if(u<.7)Step(dc,id,step,step==Pose.Step?Pose.Stride:Pose.Step,blend,gap,lift,tilt,scale,leaving&&id==1);
+            else if(leaving&&id==1){
+                Doll(dc,id,Pose.Step,gap,lift,tilt,scale,true);
+            }else Step(dc,id,Pose.Step,end,S(u,.71,leaving?.81:.96),gap,lift,tilt,scale);
+        }
         dc.Pop();
     }
-    // The worker advances towards the camera in two small steps. Keep the
-    // paws raised for the handoff to the live desk rig.
-    void TakeSeat(DrawingContext dc,double remaining){
-        double stride=Scene.Clamp((1.36-remaining)/.79);
-        double gap=128*(1-Scene.Smooth(stride));
-        double rock=Math.Sin(stride*2*Math.PI);
-        double near=1-S(remaining,.30,1.22);
-        Pose pose=remaining>1.58?Pose.Stand:remaining>1.39?Pose.Bye:
-                  stride<.09?Pose.Stand:stride<.41?Pose.Left:
-                  stride<.54?Pose.Stand:stride<.85?Pose.Right:Pose.Ready;
-        double tilt=pose==Pose.Bye?2.4*Math.Sin((1.58-remaining)*Math.PI/.19):2.6*rock;
-        Doll(dc,0,pose,gap,8*rock*rock,tilt,1+.225*near,false,near);
-    }
-    void Walk(DrawingContext dc,int id,bool visitor,double t,bool leaving){
-        double side=id==0?-1:1;
-        if(visitor){
-            if(!leaving&&id==0){Approach(dc,t);return;}
-            double u=Scene.Clamp((t-.37)/.76);
-            if(u<=0)return;
-            double scale=.58+.42*S(u,0,.56);
-            dc.PushOpacity(S(u,0,.23));
-            double gap=222-94*S(u,0,1);
-            gap=Math.Min(gap,290-133*scale);
-            double phase=u*3;
-            double lift=Math.Abs(Math.Sin(phase*Math.PI))*(19-10*u);
-            Pose step=((int)phase%2==0)?Pose.Step:Pose.Stride;
-            if(leaving&&u>.84)step=Pose.Bye;
-            if(!leaving&&u>.94)step=Pose.Invite;
-            bool flip=leaving&&id==1&&step!=Pose.Bye;
-            double wave=step==Pose.Bye?3.4*Math.Sin((t-1.13)*19):0;
-            Doll(dc,id,step,gap,lift,side*(3*Math.Sin(phase*Math.PI)+wave),scale,flip);
-            dc.Pop();
-        }else{
-            double near=1-S(t,.365,.84);
-            double progress=S(t,.365,.92);
-            double lift=Arc(t,.36,.69)*17+Arc(t,.69,.92)*8;
-            Pose pose=t<.9?Pose.Stand:Pose.Invite;
-            if(leaving&&t>.82)pose=Pose.Bye;
-            if(t>.48&&t<.69)pose=Pose.Hop;
-            if(id==0&&t<.48)pose=Pose.Ready;
-            Doll(dc,id,pose,128*progress,lift,side*3.4*(Arc(t,.37,.66)-Arc(t,.66,.91)),
-                 1+.225*near,false,near);
-        }
+    void Pivot(DrawingContext dc,int id,double turn,double gap,double lift,double lean){
+        double phase=3*Scene.Clamp(turn);
+        int index=Math.Min(2,(int)phase);
+        Pose a=index==0?Pose.Invite:index==1?Pose.Center:Pose.Pivot;
+        Pose b=index==0?Pose.Center:index==1?Pose.Pivot:Pose.Turn;
+        Step(dc,id,a,b,S(phase-index,.27,.76),gap,lift,lean);
     }
     void Together(DrawingContext dc,double t,Pet[] pets){
-        if(t>=1.39&&t<2.33){
-            double rock=Math.Sin((t-1.39)*7)*Arc(t,1.39,2.33);
+        const double embrace=1.78,release=2.64,impact=3.83,apart=4.06;
+        if(t>=embrace&&t<release){
+            double beat=(t-embrace)/(release-embrace);
             Shadow(dc,220,1,0);Shadow(dc,380,1,0);
-            Art.Place(dc,hug,300,Floor,1.65*rock,1+.022*Arc(t,1.39,1.72));
-        }else if(t>=3.25&&t<3.5){
-            double bounce=Arc(t,3.25,3.5);
-            Shadow(dc,216,1,0);Shadow(dc,384,1,0);
-            Art.Place(dc,bump,300,Floor,0,1-.018*bounce);
+            Art.Place(dc,hug,300,Floor,1.45*Math.Sin(beat*2*Math.PI)*Arc(beat,0,1),
+                      1+.013*Arc(beat,0,.38));
+            double size=(S(beat,0,.19)-S(beat,.76,1))*(.86+.18*Arc(beat,.10,.34));
+            Art.Place(dc,pets[0].love,299+6*Math.Sin(beat*6),108-72*beat,-10+17*beat,size);
+        }else if(t>=impact&&t<apart){
+            double bounce=Arc(t,impact,apart);
+            for(int i=0;i<2;i++)Doll(dc,i,Pose.Turn,98-4*bounce,0,(i==0?-1:1)*bounce*.8);
         }else for(int id=0;id<2;id++){
             double side=id==0?-1:1;
-            if(t<1.39||t>=2.33&&t<2.62){
-                double f=t<1.39?S(t,1.13,1.39):1-S(t,2.33,2.62);
-                Pose pose=f<.53?Pose.Invite:Pose.Close;
-                Doll(dc,id,pose,128-42*f,6*4*f*(1-f),-side*3*f);
-            }else if(t<3.02){
-                double f=S(t,2.62,3.02);
-                double jump=Arc(t,2.62,3.02);
-                Pose pose=f<.06?Pose.Invite:f<.20?Pose.Stand:f<.86?Pose.Hop:Pose.Turn;
-                Doll(dc,id,pose,128-4*f,43*jump,side*(f-.5)*jump*8);
-            }else if(t<3.25){
-                double f=S(t,3.05,3.25);
-                Doll(dc,id,Pose.Turn,124-33*f,0,side*.6*(1-f));
+            if(t<3.02){
+                double f=t<embrace?S(t,Meet,embrace):1-S(t,release,3.02);
+                double lift=6*4*f*(1-f);
+                Doll(dc,id,Pose.Invite,128-34*f,lift,-side*1.7*f);
+            }else if(t<impact){
+                // One partner starts turning a fraction ahead of the other.
+                double f=Scene.Clamp((t-3.02-id*.064)/.55);
+                double plant=S(t,3.60,impact);
+                double hop=Arc(f,0,1);
+                Pivot(dc,id,f,128-6*hop-30*plant,16*hop,side*hop*(f-.5)*6);
             }else{
-                double f=S(t,3.5,3.89);
-                double jump=Arc(t,3.5,3.9);
-                Pose pose=f<.55?Pose.Turn:f<.86?Pose.Hop:Pose.Stand;
-                Doll(dc,id,pose,91+37*f+9*jump,29*jump,side*1.5*jump);
+                double f=Scene.Clamp((t-apart-(1-id)*.055)/.55);
+                double hop=Arc(f,0,1);
+                Pivot(dc,id,1-2*f/3,98+30*S(t,apart,4.53)-5*hop,12*hop,side*hop*1.2);
             }
         }
-        if(t>1.39&&t<2.33){
-            double f=(t-1.39)/.94;
-            double size=(S(f,0,.19)-S(f,.76,1))*(.86+.18*Arc(f,.10,.34));
-            Art.Place(dc,pets[0].love,299+6*Math.Sin(f*6),108-72*f,-10+17*f,size);
-        }
-        if(t>3.23&&t<3.73){
-            double f=(t-3.23)/.5;
-            double size=Arc(f,0,1);
-            for(int i=-1;i<=1;i++){
-                double x=300+i*(12+48*f),y=314-(i==0?115:69)*f;
-                Art.Place(dc,spark,x,y,30*i*f,size*(i==0?1:.55));
-            }
+        if(t>impact-.02&&t<apart+.26){
+            double f=(t-impact+.02)/.51;
+            for(int i=-1;i<=1;i++)
+                Art.Place(dc,spark,300+i*(12+48*f),314-(i==0?115:69)*f,30*i*f,Arc(f,0,1)*(i==0?1:.55));
         }
     }
     static readonly DrawingGroup spark=Art.Group(dc=>{
@@ -200,22 +206,19 @@ sealed class Relay {
                    MappingMode=BrushMappingMode.Absolute};
     }
     public void Draw(DrawingContext dc,int from,double t,Pet[] pets,Action<DrawingContext,int,double> seat){
-        if(t<1.13||t>=3.9){
-            bool leaving=t>=3.9;
+        if(t<Meet||t>=Goodbye){
+            bool leaving=t>=Goodbye;
             double remaining=Duration-t;
-            double clock=leaving?remaining*1.30/(Duration-3.9):t;
             int worker=leaving?1-from:from;
-            bool luluSits=leaving&&worker==0;
-            double edge=luluSits?remaining:clock;
-            double live=1-S(edge,.235,.365);
+            double edge=leaving?remaining:t;
+            double live=1-S(edge,.265,.375);
             if(live<1){
                 if(live>0)dc.PushOpacityMask(SeatMask(worker,live<.5,1-S(live,.5,1)));
-                if(luluSits)TakeSeat(dc,remaining);
-                else Walk(dc,worker,false,clock,leaving);
+                Worker(dc,worker,edge,leaving);
                 if(live>0)dc.Pop();
             }
-            Walk(dc,1-worker,true,clock,leaving);
-            double drop=S(edge,.37,.72);
+            Visitor(dc,1-worker,edge,leaving);
+            double drop=S(edge,.42,.83);
             if(drop<1&&live<1){
                 Pet pet=pets[worker];
                 dc.PushOpacity(1-S(drop,.08,.98));

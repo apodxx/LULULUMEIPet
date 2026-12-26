@@ -6,8 +6,6 @@ using System.Windows.Media.Imaging;
 // Scene units are independent of the user's desktop scale. Bubble hit testing
 // uses the same centres and radii as the last painted frame.
 sealed class Playtime {
-    public static readonly string[] Actions={"pet","shy","fiveL","fiveR","cookie","dance","bubbles"};
-    public static readonly string[] Labels={"摸摸头","害羞捧脸","左边击掌","右边击掌","喂小饼干","戴耳机跳舞","戳泡泡"};
     public static double Duration(string id){
         switch(id){
             case "listen":case "sleep":return double.PositiveInfinity;

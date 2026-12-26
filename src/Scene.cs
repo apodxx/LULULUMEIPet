@@ -12,12 +12,15 @@ class Scene {
         for(int i=0;i<2;i++){started[i]=-5;strikes[i]=32;previousPose[i]=new Vector();}
     }
     public readonly Playtime play=new Playtime();
+    public Duo duo;
     public MusicMotion motion=new MusicMotion();
     public string action="";
     double wakeStart=-1,restAtWake;
     IdlePose release;
     double releasedAt;
     public void StartAction(string next,double now){
+        duo=Duo.Create(next);
+        if(duo!=null)PrepareRelay();
         release=next==""?IdlePose.At(action,age,who==1):null;
         releasedAt=now;
         if(action=="sleep"&&next!="sleep"){
@@ -71,6 +74,11 @@ class Scene {
     public void PrepareRelay(){if(stage==null)stage=new Relay();}
     public double exchange=-1;
     public void Paint(DrawingContext dc){
+        if(duo!=null&&exchange<0){
+            dc.PushClip(new RectangleGeometry(new Rect(0,-12,600,514)));
+            duo.Draw(dc,this,stage,PaintSingle);
+            dc.Pop();return;
+        }
         if(exchange<0){PaintSingle(dc,who);return;}
         PrepareRelay();
         dc.PushClip(new RectangleGeometry(new Rect(0,-12,600,514)));
@@ -79,7 +87,7 @@ class Scene {
     }
     void PaintSingle(DrawingContext dc,int current,double rise=0){
         Pet pet=pets[current];bool girl=current==1;
-        if(exchange<0&&play.Draw(dc,this,current))return;
+        if(exchange<0&&duo==null&&play.Draw(dc,this,current))return;
         double breath=Math.Sin(time*2.54),bounce=1-Smooth(enter);
         bool sleeping=action=="sleep";
         double wave=action=="wave"?Arc(age/2,.235,.235):0;
@@ -98,8 +106,8 @@ class Scene {
             // Meet the standing paws before lowering them onto the keycaps.
             if(rise>0){
                 double reach=Smooth(rise+(i==0?.08:-.08)*Math.Sin(rise*Math.PI));
-                tx[i]+=(girl?26:-21)*reach;
-                ty[i]-=(girl?4:38)*reach+7*Math.Sin(reach*Math.PI);
+                tx[i]+=(girl?-45:-21)*reach;
+                ty[i]-=(girl?21:38)*reach+7*Math.Sin(reach*Math.PI);
             }
         }
         double reachMouse=Smooth(followMouse)*(1-Math.Max(wave,rest))*(1-Arc((time-started[1])/.36,.28,.3));
